@@ -1,0 +1,261 @@
+---
+title: "Punto 3: Descripción y comparación entre grupos"
+lang: es
+execute:
+  echo: false
+  message: false
+  warning: false
+format:
+  html:
+    toc: true
+    toc-title: "Contenido"
+    embed-resources: true
+---
+
+```{r}
+#| label: carga
+library(dplyr)
+library(knitr)
+
+options(knitr.kable.NA = "—")   # los NA salen como un guion en las tablas
+
+base <- readRDS("data_clean/base_consolidada_g2_2022.rds")
+
+# Función que arma el resumen numérico de un vector
+resumen <- function(x) {
+  data.frame(
+    n = length(x),
+    Media = mean(x),
+    Mediana = median(x),
+    `Desv. est.` = sd(x),
+    IQR = IQR(x),
+    Mínimo = min(x),
+    Máximo = max(x),
+    CV = sd(x) / mean(x),
+    check.names = FALSE
+  )
+}
+
+# Función que resume el puntaje global por grupos de municipios
+por_grupo <- function(df, grupo) {
+  df |>
+    group_by(Grupo = {{ grupo }}) |>
+    summarise(
+      Municipios = n(),
+      Media = mean(media_punt_global),
+      Mediana = median(media_punt_global),
+      `Desv. est.` = sd(media_punt_global),
+      .groups = "drop"
+    )
+}
+```
+
+# 3.1 Descripción univariada
+
+## Variables principales
+
+```{r}
+#| label: tabla-univariada
+tabla_uni <- bind_rows(
+  cbind(Variable = "IDF sin bonos 2022", resumen(base$idf_sin_bonos_2022)),
+  cbind(Variable = "Media municipal del puntaje global", resumen(base$media_punt_global))
+)
+
+kable(tabla_uni, digits = 2,
+      caption = "Resumen numérico de las dos variables principales (117 municipios)")
+```
+
+### IDF sin bonos 2022
+
+```{r}
+#| label: graficos-idf
+#| fig-width: 9
+#| fig-height: 4
+par(mfrow = c(1, 2))
+hist(base$idf_sin_bonos_2022,
+     main = "IDF sin bonos 2022", xlab = "IDF", ylab = "Municipios")
+boxplot(base$idf_sin_bonos_2022,
+        main = "IDF sin bonos 2022", ylab = "IDF")
+```
+
+```{r}
+#| label: atipicos-idf
+atip_idf <- boxplot.stats(base$idf_sin_bonos_2022)$out
+
+kable(data.frame(`Atípicos del IDF (regla 1.5·IQR)` = length(atip_idf),
+                 check.names = FALSE),
+      caption = "Cantidad de municipios atípicos en el IDF")
+```
+
+**Interpretación:** Se observa que la mediana del IDF es 60.5 y que la mitad central de los municipios abarca unos 11 puntos, con valores entre 41 y 79. Es sólido porque hay 117 municipios, no hay atípicos y la media (59.3) y la mediana son casi iguales. No se puede concluir nada sobre un municipio en particular; solo se describe cómo se distribuye el IDF.
+
+### Puntaje global (media por municipio)
+
+```{r}
+#| label: graficos-punt
+#| fig-width: 9
+#| fig-height: 4
+par(mfrow = c(1, 2))
+hist(base$media_punt_global,
+     main = "Media del puntaje global", xlab = "Puntaje", ylab = "Municipios")
+boxplot(base$media_punt_global,
+        main = "Media del puntaje global", ylab = "Puntaje")
+```
+
+```{r}
+#| label: atipicos-punt
+atip_punt <- boxplot.stats(base$media_punt_global)$out
+
+base |>
+  filter(media_punt_global %in% atip_punt) |>
+  arrange(desc(media_punt_global)) |>
+  select(Municipio = municipio,
+         `Media del puntaje global` = media_punt_global,
+         Estudiantes = n_estudiantes) |>
+  kable(digits = 1, caption = "Municipios atípicos en el puntaje global")
+```
+
+**Interpretación:** Se observa que la mediana del puntaje es 252.4 y que los valores van de 215 a 307, con una dispersión de unos 16 puntos. Es bastante sólido porque hay 117 municipios y solo 2 atípicos altos, Cota y La Calera, que tienen más de 500 estudiantes cada uno. No permite afirmar qué característica de esos dos municipios se relaciona con sus puntajes altos.
+
+## Variables de apoyo
+
+```{r}
+#| label: tabla-apoyo
+tabla_apoyo <- bind_rows(
+  cbind(Variable = "IDF sin bonos, promedio 2020-2022", resumen(base$idf_sin_bonos_prom_3a)),
+  cbind(Variable = "% de estudiantes en colegios oficiales", resumen(base$pct_oficial)),
+  cbind(Variable = "% de estudiantes en colegios urbanos", resumen(base$pct_urbano)),
+  cbind(Variable = "Estrato promedio", resumen(base$estrato_promedio))
+)
+
+kable(tabla_apoyo, digits = 2, caption = "Resumen de las variables de apoyo")
+```
+
+## Bogotá y municipios pequeños
+
+```{r}
+#| label: bogota
+base |>
+  filter(cod_mpio == "11001") |>
+  select(Municipio = municipio,
+         Estudiantes = n_estudiantes,
+         `Media del puntaje global` = media_punt_global,
+         `IDF sin bonos 2022` = idf_sin_bonos_2022) |>
+  kable(digits = 1, format.args = list(big.mark = ","),
+        caption = "Bogotá D.C. analizada aparte")
+```
+
+```{r}
+#| label: con-sin-bogota
+tabla_bog <- bind_rows(
+  cbind(Grupo = "Con Bogotá", resumen(base$media_punt_global)),
+  cbind(Grupo = "Sin Bogotá",
+        resumen(base$media_punt_global[base$cod_mpio != "11001"]))
+)
+
+kable(tabla_bog[, c("Grupo", "n", "Media", "Mediana", "Desv. est.", "Mínimo", "Máximo")],
+      digits = 1,
+      caption = "Puntaje global con y sin Bogotá")
+```
+
+```{r}
+#| label: pequenos
+base |>
+  filter(alerta_n_menor_30 == TRUE) |>
+  arrange(media_punt_global) |>
+  select(Municipio = municipio,
+         Estudiantes = n_estudiantes,
+         `Media del puntaje global` = media_punt_global) |>
+  kable(digits = 1,
+        caption = "Municipios con menos de 30 estudiantes (medias poco estables)")
+```
+
+**Interpretación:** Se observa que Bogotá tiene un puntaje de 271.5, unos 19 puntos sobre la mediana, pero al quitarla la mediana casi no cambia (de 252.4 a 251.8). Es poco sólido en los municipios pequeños, porque son 10 con solo 18 a 28 estudiantes y sus medias son inestables: Guataquí tiene 215.3 y Villagómez 264.8. No se puede concluir que Bogotá sea mejor que el resto ni que los municipios pequeños tengan los puntajes más bajos.
+
+# 3.2 Comparación entre grupos de municipios
+
+## Por rango del IDF 2022
+
+```{r}
+#| label: rango
+por_grupo(base, rango_idf_2022) |>
+  kable(digits = 1,
+        col.names = c("Rango del IDF 2022", "Municipios", "Media", "Mediana", "Desv. est."),
+        caption = "Puntaje global por rango del IDF")
+```
+
+```{r}
+#| label: rango-boxplot
+#| fig-width: 9
+#| fig-height: 4.5
+boxplot(media_punt_global ~ rango_idf_2022, data = base,
+        main = "Puntaje global por rango del IDF",
+        xlab = "Rango IDF", ylab = "Puntaje", cex.axis = 0.7)
+```
+
+**Interpretación:** Se observa que la mediana del puntaje sube de Riesgo (246) a Vulnerable (258) y a Solvente (266). Es poco sólido porque Solvente tiene solo 9 municipios, las cajas se traslapan y la dispersión es parecida en los tres grupos (14 a 17 puntos). No se puede concluir que un mejor desempeño fiscal produzca mejores puntajes; solo se describe que los grupos con IDF más alto tienen medianas más altas.
+
+## Por categoría Ley 617
+
+Como varias categorías tienen muy pocos municipios, se fusionaron en tres grupos
+más Bogotá (ESP), que es un solo municipio.
+
+```{r}
+#| label: ley617
+base <- base |>
+  mutate(ley617_grupo = factor(
+    case_when(
+      cat_ley617_2022 %in% c("1", "2", "3") ~ "1 a 3",
+      cat_ley617_2022 %in% c("4", "5")      ~ "4 y 5",
+      cat_ley617_2022 == "6"                ~ "6",
+      TRUE                                  ~ "ESP"
+    ),
+    levels = c("1 a 3", "4 y 5", "6", "ESP")
+  ))
+
+por_grupo(base, ley617_grupo) |>
+  kable(digits = 1,
+        col.names = c("Categoría Ley 617", "Municipios", "Media", "Mediana", "Desv. est."),
+        caption = "Puntaje global por categoría Ley 617 (categorías fusionadas)")
+```
+
+```{r}
+#| label: ley617-boxplot
+#| fig-width: 9
+#| fig-height: 4.5
+boxplot(media_punt_global ~ ley617_grupo, data = base,
+        main = "Puntaje global por categoría Ley 617 (fusionada)",
+        xlab = "Categoría", ylab = "Puntaje")
+```
+
+**Interpretación:** Se observa que la mediana es mayor en las categorías 1 a 3 (272, n = 14) que en la 6 (249, n = 96), y que la categoría 4 y 5 queda en el medio (259, n = 6). Es poco sólido porque 4 y 5 tiene solo 6 municipios y su dispersión alta (26.1) viene de un municipio con puntaje muy bajo, y ESP es un solo municipio; además, las cajas de 1 a 3 y de 6 no se traslapan, pero la de 4 y 5 se traslapa con las otras dos. No permite afirmar que la categoría explique el puntaje; solo se describe que los municipios de categorías 1 a 3 tienen medianas más altas que los de categoría 6.
+
+## Por predominio de colegios oficiales
+
+Se separó a los municipios en dos grupos con la mediana de `pct_oficial`. Los grupos
+no quedan del mismo tamaño porque muchos municipios empatan en esa mediana.
+
+```{r}
+#| label: oficial
+base <- base |>
+  mutate(predominio = factor(
+    ifelse(pct_oficial >= median(pct_oficial), "Oficial alto", "Oficial bajo"),
+    levels = c("Oficial bajo", "Oficial alto")
+  ))
+
+por_grupo(base, predominio) |>
+  kable(digits = 1,
+        col.names = c("Predominio", "Municipios", "Media", "Mediana", "Desv. est."),
+        caption = "Puntaje global según predominio de colegios oficiales")
+```
+
+```{r}
+#| label: oficial-boxplot
+#| fig-width: 9
+#| fig-height: 4.5
+boxplot(media_punt_global ~ predominio, data = base,
+        main = "Puntaje global según predominio de colegios oficiales",
+        xlab = "", ylab = "Puntaje")
+```
+
+**Interpretación:** Se observa que la mediana del puntaje es mayor en los municipios con menos estudiantes en colegios oficiales (262, n = 43) que en los que tienen más (246, n = 74), una diferencia de unos 16 puntos. Es moderadamente sólido porque ambos grupos son grandes y tienen dispersión parecida (14.6 y 13.0), aunque las cajas se traslapan un poco y el grupo "Oficial bajo" tiene 2 atípicos altos. No se puede concluir que el tipo de colegio produzca la diferencia; solo se describe que los dos grupos tienen medianas distintas.
