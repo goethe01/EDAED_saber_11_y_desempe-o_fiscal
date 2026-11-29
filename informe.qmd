@@ -16,7 +16,7 @@ execute:
   message: false
 ---
 
-# Obtener, depurar y unir fuentes
+# Obtener, depurar y unir las fuentes
 
 ## Carga y filtrado de datos
 
@@ -31,83 +31,413 @@ library(dplyr)
 library(readxl)
 library(knitr)
 
-load("datos/icfes.RData")
+load("data_raw/icfes.RData")
 
 icfes_g2_bruto <- icfes |>
   mutate(
-    cod_depto = sprintf("%02d", suppressWarnings(as.integer(COLE_COD_DEPTO_UBICACION))),
-    cod_mpio  = sprintf("%05d", suppressWarnings(as.integer(COLE_COD_MCPIO_UBICACION)))
+    cod_depto = sprintf(
+      "%02d",
+      suppressWarnings(as.integer(COLE_COD_DEPTO_UBICACION))
+    ),
+    cod_mpio = sprintf(
+      "%05d",
+      suppressWarnings(as.integer(COLE_COD_MCPIO_UBICACION))
+    )
   ) |>
-  filter(substr(as.character(PERIODO), 1, 4) == "2022", cod_depto %in% c("11", "25")) |>
+  filter(
+    substr(as.character(PERIODO), 1, 4) == "2022",
+    cod_depto %in% c("11", "25")
+  ) |>
   mutate(across(starts_with("PUNT_"), as.numeric))
+
+# Registros de 2022 (todo el país) sin código de municipio: no se pueden
+# asignar a ningún municipio y quedan fuera del filtro
+n_sin_codigo_2022 <- sum(
+  substr(as.character(icfes$PERIODO), 1, 4) == "2022" &
+    is.na(suppressWarnings(as.integer(icfes$COLE_COD_MCPIO_UBICACION)))
+)
 
 rm(icfes)
 
 na_txt <- c("", "NA", "ND", "N.D.", "N.D")
 
-idf_2022 <- read_excel("datos/Resultados IDF-Nueva Metodología 2022.xlsx",
-                       sheet = "Municipios 2022", skip = 5, na = na_txt) |>
-  mutate(cod_mpio = sprintf("%05d", as.integer(`Código`)),
-         cod_depto = substr(cod_mpio, 1, 2)) |>
+idf_2022 <- read_excel(
+  "data_raw/Resultados IDF-Nueva Metodología 2022.xlsx",
+  sheet = "Municipios 2022",
+  skip = 5,
+  na = na_txt
+) |>
+  mutate(
+    cod_mpio = sprintf("%05d", as.integer(`Código`)),
+    cod_depto = substr(cod_mpio, 1, 2)
+  ) |>
   filter(cod_depto %in% c("11", "25")) |>
   select(
-    cod_mpio, cod_depto, mpio_idf22 = Municipio,
-    cat_ley617_2022 = `Categorías`, dotaciones_2022 = `Dotaciones Iniciales`,
+    cod_mpio,
+    cod_depto,
+    mpio_idf22 = Municipio,
+    cat_ley617_2022 = `Categorías`,
+    dotaciones_2022 = `Dotaciones Iniciales`,
     ciudad_capital_2022 = `Ciudad capital`,
     dep_transferencias_2022 = `Dependencia de las Transferencias`,
     relevancia_fbk_2022 = `Relevancia FBK fijo`,
     endeudamiento_2022 = `Endeudamiento (Total)`,
     ahorro_corriente_2022 = `Ahorro Corriente`,
     balance_primario_2022 = `Balance Primario`,
-    resultados_2022 = Resultados, calif_resultados_2022 = `Calificación Resultados`,
+    resultados_2022 = Resultados,
+    calif_resultados_2022 = `Calificación Resultados`,
     holgura_2022 = Holgura,
     cap_ingresos_2022 = `Capacidad de programación y recaudo de ingresos`,
     cap_inversion_2022 = `Capacidad de Ejecución de Inversión`,
     gestion_2022 = `Resultados Gestión`,
     calif_gestion_2022 = `Calificación Resultados Gestión`,
     idf_sin_bonos_2022 = `Nuevo IDF (sin bonos)`,
-    idf_2022 = `Nuevo IDF`, rango_idf_2022 = Rango
+    idf_2022 = `Nuevo IDF`,
+    rango_idf_2022 = Rango
   ) |>
-  mutate(ciudad_capital_2022 = ifelse(as.integer(ciudad_capital_2022) == 1, "Sí", "No"))
+  mutate(
+    ciudad_capital_2022 = ifelse(
+      as.integer(ciudad_capital_2022) == 1,
+      "Sí",
+      "No"
+    )
+  )
 
-idf_2021_raw <- read_excel("datos/IDF_2021_Nueva_Metodologia.xlsx",
-                           sheet = "Municipios 2021", skip = 6, na = na_txt) |>
+idf_2021_raw <- read_excel(
+  "data_raw/IDF_2021_Nueva_Metodologia.xlsx",
+  sheet = "Municipios 2021",
+  skip = 6,
+  na = na_txt
+) |>
   mutate(cod_mpio = sprintf("%05d", as.integer(`Codigo DANE`))) |>
   filter(substr(cod_mpio, 1, 2) %in% c("11", "25"))
 
 idf_2021 <- idf_2021_raw |>
-  select(cod_mpio, mpio_idf21 = Municipio,
-         idf_sin_bonos_2021 = `Nuevo IDF (sin bonos)`, idf_2021 = `Nuevo IDF`,
-         rango_idf_2021 = Rango)
+  select(
+    cod_mpio,
+    mpio_idf21 = Municipio,
+    idf_sin_bonos_2021 = `Nuevo IDF (sin bonos)`,
+    idf_2021 = `Nuevo IDF`,
+    rango_idf_2021 = Rango
+  )
 
-idf_2020_raw <- read_excel("datos/Anexos Desempeño Fiscal 2020_Nueva Metodología.xlsx",
-                           sheet = "Municipios 2020", skip = 6, na = na_txt) |>
+idf_2020_raw <- read_excel(
+  "data_raw/Anexos Desempeño Fiscal 2020_Nueva Metodología.xlsx",
+  sheet = "Municipios 2020",
+  skip = 6,
+  na = na_txt
+) |>
   mutate(cod_mpio = sprintf("%05d", as.integer(`Codigo DANE`))) |>
   filter(substr(cod_mpio, 1, 2) %in% c("11", "25"))
 
 idf_2020 <- idf_2020_raw |>
-  select(cod_mpio, mpio_idf20 = Municipio,
-         idf_sin_bonos_2020 = `Nuevo IDF (sin bonos)`, idf_2020 = `Nuevo IDF`,
-         rango_idf_2020 = Rango)
+  select(
+    cod_mpio,
+    mpio_idf20 = Municipio,
+    idf_sin_bonos_2020 = `Nuevo IDF (sin bonos)`,
+    idf_2020 = `Nuevo IDF`,
+    rango_idf_2020 = Rango
+  )
 ```
 
-Al filtrar Saber 11 de 2022 quedan **`r format(nrow(icfes_g2_bruto), big.mark = ",")`** registros iniciales (`157,472` en Bogotá D.C. y `71,413` en Cundinamarca), y en cada archivo del IDF hay **`r nrow(idf_2022)`** filas (Bogotá D.C. y los 116 municipios de Cundinamarca), todas con código único (0 duplicados en el IDF). Desde el inicio se observa que el tamaño de la población estudiantil es muy asimétrico entre Bogotá y el resto de municipios, lo que anticipa la necesidad de revisar tanto medias simples como análisis ponderados.
+Al filtrar Saber 11 de 2022 quedan **`r format(nrow(icfes_g2_bruto), big.mark = ",")`** registros iniciales (`157,472` en Bogotá D.C. y `71,413` en Cundinamarca), y en cada archivo del IDF hay **`r nrow(idf_2022)`** filas (Bogotá D.C. y los 116 municipios de Cundinamarca), todas con código único (0 duplicados en el IDF).
 
-## Diagnóstico de calidad de datos
+## Depuración y agregación por municipio {#sec-depuracion}
 
-### Registros duplicados
+Aquí se aplican las decisiones de limpieza cuyo diagnóstico se presenta en la sección 2: **(1)** se eliminan los registros duplicados de Saber 11 por `ESTU_CONSECUTIVO` (@sec-duplicados); **(2)** se construye un catálogo DIVIPOLA con un nombre estandarizado por código (@sec-divipola); **(3)** se recodifican de forma explícita el bilingüismo, el estrato y el acceso a internet, tratando `Sin Estrato` como categoría válida y no como faltante (@sec-faltantes y @sec-validaciones); y **(4)** se agregan los resultados por municipio de ubicación del colegio (@sec-validaciones).
+
+```{r depuracion}
+# (1) Eliminar duplicados: un registro por estudiante
+icfes_g2 <- icfes_g2_bruto |> distinct(ESTU_CONSECUTIVO, .keep_all = TRUE)
+
+# (2) Catálogo DIVIPOLA con nombres estandarizados
+catalogo_divipola <- idf_2022 |>
+  transmute(
+    cod_mpio,
+    cod_depto,
+    departamento = ifelse(cod_depto == "11", "BOGOTÁ D.C.", "CUNDINAMARCA"),
+    municipio = case_when(
+      cod_mpio == "25245" ~ "EL COLEGIO",
+      cod_mpio == "25662" ~ "SAN JUAN DE RIOSECO",
+      cod_mpio == "25843" ~ "UBATÉ",
+      TRUE ~ gsub("\\s+", " ", trimws(mpio_idf22))
+    )
+  )
+
+# (3) Recodificación explícita: "Sin Estrato" es una categoría válida, no un faltante
+icfes_g2 <- icfes_g2 |>
+  mutate(
+    bilingue = case_when(COLE_BILINGUE == "S" ~ 1, COLE_BILINGUE == "N" ~ 0),
+    estrato_num = match(FAMI_ESTRATOVIVIENDA, paste("Estrato", 1:6)),
+    sin_estrato = case_when(
+      FAMI_ESTRATOVIVIENDA == "Sin Estrato" ~ 1,
+      !is.na(FAMI_ESTRATOVIVIENDA) ~ 0
+    ),
+    internet = case_when(
+      FAMI_TIENEINTERNET == "Si" ~ 1,
+      FAMI_TIENEINTERNET == "No" ~ 0
+    )
+  )
+
+# Ninguna categoría con dato puede quedar sin recodificar
+stopifnot(
+  identical(is.na(icfes_g2$bilingue), is.na(icfes_g2$COLE_BILINGUE)),
+  identical(is.na(icfes_g2$internet), is.na(icfes_g2$FAMI_TIENEINTERNET)),
+  identical(is.na(icfes_g2$sin_estrato), is.na(icfes_g2$FAMI_ESTRATOVIVIENDA)),
+  all(!is.na(icfes_g2$estrato_num) | icfes_g2$sin_estrato %in% c(1, NA))
+)
+
+# (4) Agregación por municipio de ubicación del colegio
+saber11_mpio <- icfes_g2 |>
+  group_by(cod_mpio) |>
+  summarise(
+    n_estudiantes = n(),
+    media_punt_global = mean(PUNT_GLOBAL, na.rm = TRUE),
+    mediana_punt_global = median(PUNT_GLOBAL, na.rm = TRUE),
+    media_lectura = mean(PUNT_LECTURA_CRITICA, na.rm = TRUE),
+    media_matematicas = mean(PUNT_MATEMATICAS, na.rm = TRUE),
+    media_naturales = mean(PUNT_C_NATURALES, na.rm = TRUE),
+    media_sociales = mean(PUNT_SOCIALES_CIUDADANAS, na.rm = TRUE),
+    media_ingles = mean(PUNT_INGLES, na.rm = TRUE),
+    n_oficial = sum(COLE_NATURALEZA == "OFICIAL", na.rm = TRUE),
+    n_no_oficial = sum(COLE_NATURALEZA == "NO OFICIAL", na.rm = TRUE),
+    pct_oficial = n_oficial / n_estudiantes * 100,
+    pct_no_oficial = n_no_oficial / n_estudiantes * 100,
+    n_urbano = sum(COLE_AREA_UBICACION == "URBANO", na.rm = TRUE),
+    n_rural = sum(COLE_AREA_UBICACION == "RURAL", na.rm = TRUE),
+    pct_urbano = n_urbano / n_estudiantes * 100,
+    pct_rural = n_rural / n_estudiantes * 100,
+    # Contexto: porcentajes sobre los estudiantes con dato en cada variable
+    pct_bilingue = mean(bilingue, na.rm = TRUE) * 100,
+    pct_na_bilingue = mean(is.na(bilingue)) * 100,
+    pct_estrato_1_2 = mean(estrato_num[!is.na(sin_estrato)] %in% 1:2) * 100,
+    pct_estrato_3_4 = mean(estrato_num[!is.na(sin_estrato)] %in% 3:4) * 100,
+    pct_estrato_5_6 = mean(estrato_num[!is.na(sin_estrato)] %in% 5:6) * 100,
+    pct_sin_estrato = mean(sin_estrato, na.rm = TRUE) * 100,
+    estrato_promedio = mean(estrato_num, na.rm = TRUE),
+    pct_na_estrato = mean(is.na(sin_estrato)) * 100,
+    pct_internet = mean(internet, na.rm = TRUE) * 100,
+    pct_na_internet = mean(is.na(internet)) * 100,
+    .groups = "drop"
+  )
+```
+
+Tras la depuración quedan **`r format(nrow(icfes_g2), big.mark = ",")` estudiantes únicos** en **`r nrow(saber11_mpio)` municipios**, con `r ncol(saber11_mpio) - 1` variables agregadas de Saber 11. Los porcentajes de bilingüismo, estrato e internet se calculan sobre los estudiantes con dato en cada variable y van acompañados de su porcentaje de faltantes (`pct_na_*`), por las razones expuestas en @sec-faltantes.
+
+## Base consolidada y correspondencia
+
+```{r cruce-final}
+base_consolidada <- catalogo_divipola |>
+  inner_join(saber11_mpio, by = "cod_mpio") |>
+  inner_join(select(idf_2022, -cod_depto, -mpio_idf22), by = "cod_mpio") |>
+  inner_join(select(idf_2021, -mpio_idf21), by = "cod_mpio") |>
+  inner_join(select(idf_2020, -mpio_idf20), by = "cod_mpio") |>
+  mutate(
+    anio_saber11 = 2022L,
+    .after = municipio
+  ) |>
+  mutate(
+    idf_sin_bonos_prom_3a = (idf_sin_bonos_2020 + idf_sin_bonos_2021 +
+      idf_sin_bonos_2022) / 3,
+    alerta_n_menor_30 = n_estudiantes < 30
+  )
+
+cruce <- tibble(
+  Fuente = c(
+    "Saber 11 (2022)",
+    "IDF (2022 / 2021 / 2020)",
+    "Unidos en base_consolidada",
+    "Sin correspondencia entre fuentes"
+  ),
+  Municipios = c(
+    nrow(saber11_mpio),
+    nrow(idf_2022),
+    nrow(base_consolidada),
+    nrow(anti_join(saber11_mpio, idf_2022, by = "cod_mpio")) +
+      nrow(anti_join(idf_2022, saber11_mpio, by = "cod_mpio"))
+  )
+)
+
+kable(
+  cruce,
+  caption = "Verificación de correspondencia municipal entre Saber 11 e IDF"
+)
+```
+
+**En resumen:** Quedaron unidos los **`r nrow(base_consolidada)` municipios** (Bogotá D.C. y los 116 municipios de Cundinamarca) con **`r cruce$Municipios[4]` municipios sin correspondencia**, en una tabla consolidada de **`r nrow(base_consolidada)` filas y `r ncol(base_consolidada)` columnas**.
+
+## Exportación de la base consolidada
+
+Exportamos la base consolidada en tres archivos dentro de la carpeta `data_clean/`: **(1)** un CSV en UTF-8 (separador coma, punto decimal y marca BOM para que Excel lea bien las tildes), que es el formato abierto para compartir y usar desde cualquier software; **(2)** un `.rds`, que conserva exactamente los tipos de R (por ejemplo, `cod_mpio` como texto con sus cinco dígitos) para los siguientes puntos del trabajo; y **(3)** un diccionario de variables con el tipo, la fuente y la descripción de cada columna (`diccionario_base_consolidada.csv`), que acompaña a la base en lugar de imprimirse en este informe.
+
+```{r exportacion}
+library(readr)
+
+dir.create("data_clean", showWarnings = FALSE)
+ruta_csv <- "data_clean/base_consolidada_g2_2022.csv"
+ruta_rds <- "data_clean/base_consolidada_g2_2022.rds"
+ruta_dic <- "data_clean/diccionario_base_consolidada.csv"
+
+# Diccionario de variables
+descripciones <- c(
+  cod_mpio = "Código DANE (DIVIPOLA) del municipio, 5 dígitos",
+  cod_depto = "Código DANE del departamento (11 Bogotá, 25 Cundinamarca)",
+  departamento = "Nombre del departamento",
+  municipio = "Nombre estandarizado del municipio",
+  anio_saber11 = "Año de aplicación de Saber 11 (20221 y 20224)",
+  n_estudiantes = "Estudiantes únicos evaluados (sin duplicados)",
+  media_punt_global = "Media del puntaje global (0-500)",
+  mediana_punt_global = "Mediana del puntaje global (0-500)",
+  media_lectura = "Media de lectura crítica (0-100)",
+  media_matematicas = "Media de matemáticas (0-100)",
+  media_naturales = "Media de ciencias naturales (0-100)",
+  media_sociales = "Media de sociales y ciudadanas (0-100)",
+  media_ingles = "Media de inglés (0-100), sin los NA",
+  n_oficial = "Estudiantes de colegios oficiales",
+  n_no_oficial = "Estudiantes de colegios no oficiales",
+  pct_oficial = "% de estudiantes en colegios oficiales",
+  pct_no_oficial = "% de estudiantes en colegios no oficiales",
+  n_urbano = "Estudiantes de colegios en zona urbana",
+  n_rural = "Estudiantes de colegios en zona rural",
+  pct_urbano = "% de estudiantes en colegios urbanos",
+  pct_rural = "% de estudiantes en colegios rurales",
+  pct_bilingue = "% de estudiantes en colegio bilingüe (sobre quienes tienen dato)",
+  pct_na_bilingue = "% de estudiantes sin dato de bilingüismo del colegio",
+  pct_estrato_1_2 = "% de estudiantes en estrato 1 o 2 (sobre quienes tienen dato)",
+  pct_estrato_3_4 = "% de estudiantes en estrato 3 o 4 (sobre quienes tienen dato)",
+  pct_estrato_5_6 = "% de estudiantes en estrato 5 o 6 (sobre quienes tienen dato)",
+  pct_sin_estrato = "% de estudiantes cuya vivienda no tiene estrato",
+  estrato_promedio = "Estrato promedio de la vivienda (1-6; excluye Sin Estrato y NA)",
+  pct_na_estrato = "% de estudiantes sin dato de estrato",
+  pct_internet = "% de estudiantes con internet en el hogar (sobre quienes tienen dato)",
+  pct_na_internet = "% de estudiantes sin dato de acceso a internet",
+  cat_ley617_2022 = "Categoría municipal según Ley 617 de 2000",
+  dotaciones_2022 = "Grupo de dotaciones iniciales (DNP)",
+  ciudad_capital_2022 = "¿Es ciudad capital? (Sí/No)",
+  dep_transferencias_2022 = "Dependencia de las transferencias (%)",
+  relevancia_fbk_2022 = "Relevancia de la formación bruta de capital fijo (%)",
+  endeudamiento_2022 = "Endeudamiento total (%)",
+  ahorro_corriente_2022 = "Ahorro corriente (%)",
+  balance_primario_2022 = "Balance primario (%)",
+  resultados_2022 = "Subíndice de resultados fiscales",
+  calif_resultados_2022 = "Calificación del subíndice de resultados fiscales",
+  holgura_2022 = "Holgura frente al límite de gasto de la Ley 617",
+  cap_ingresos_2022 = "Capacidad de programación y recaudo de ingresos",
+  cap_inversion_2022 = "Capacidad de ejecución de inversión",
+  gestion_2022 = "Subíndice de resultados de gestión",
+  calif_gestion_2022 = "Calificación del subíndice de gestión",
+  idf_sin_bonos_2022 = "Nuevo IDF sin bonos 2022 (0-100)",
+  idf_2022 = "Nuevo IDF con bonos 2022 (0-100)",
+  rango_idf_2022 = "Rango del IDF 2022 (según IDF con bonos)",
+  idf_sin_bonos_2021 = "Nuevo IDF sin bonos 2021 (0-100)",
+  idf_2021 = "Nuevo IDF con bonos 2021 (0-100)",
+  rango_idf_2021 = "Rango del IDF 2021 (según IDF con bonos)",
+  idf_sin_bonos_2020 = "Nuevo IDF sin bonos 2020 (0-100)",
+  idf_2020 = "Nuevo IDF con bonos 2020 (0-100)",
+  rango_idf_2020 = "Rango del IDF 2020 (según IDF con bonos)",
+  idf_sin_bonos_prom_3a = "Promedio del IDF sin bonos 2020-2022",
+  alerta_n_menor_30 = "TRUE si el municipio tiene menos de 30 estudiantes"
+)
+
+diccionario <- tibble(
+  Variable = names(base_consolidada),
+  Tipo = sapply(base_consolidada, \(x) class(x)[1]),
+  Fuente = case_when(
+    Variable %in% names(catalogo_divipola) ~ "DIVIPOLA",
+    Variable %in% names(saber11_mpio) ~ "ICFES",
+    grepl("_20(20|21|22)$", Variable) ~ "DNP (IDF)",
+    TRUE ~ "Derivada"
+  ),
+  Descripcion = unname(descripciones[Variable])
+)
+stopifnot(!anyNA(diccionario$Descripcion)) # toda variable queda documentada
+
+# Escritura
+write_excel_csv(base_consolidada, ruta_csv, na = "")
+saveRDS(base_consolidada, ruta_rds)
+write_excel_csv(diccionario, ruta_dic)
+
+# Verificación: releer los archivos y compararlos con el objeto original
+csv_leido <- read_csv(
+  ruta_csv,
+  col_types = cols(cod_mpio = "c", cod_depto = "c", .default = col_guess())
+)
+rds_leido <- readRDS(ruta_rds)
+
+cols_num <- names(base_consolidada)[sapply(base_consolidada, is.numeric)]
+max_dif_csv <- max(sapply(
+  cols_num,
+  \(v) max(abs(base_consolidada[[v]] - csv_leido[[v]]))
+))
+txt_iguales_csv <- all(sapply(
+  setdiff(names(base_consolidada), cols_num),
+  \(v) identical(as.character(base_consolidada[[v]]), as.character(csv_leido[[v]]))
+))
+
+kable(
+  tibble(
+    Archivo = basename(c(ruta_csv, ruta_rds, ruta_dic)),
+    Filas = c(nrow(csv_leido), nrow(rds_leido), nrow(diccionario)),
+    Columnas = c(ncol(csv_leido), ncol(rds_leido), ncol(diccionario)),
+    `Tamaño (KB)` = round(file.size(c(ruta_csv, ruta_rds, ruta_dic)) / 1024, 1),
+    `Coincide con el original` = c(
+      ifelse(txt_iguales_csv & max_dif_csv < 1e-8, "Sí", "No"),
+      ifelse(identical(rds_leido, base_consolidada), "Sí", "No"),
+      "—"
+    )
+  ),
+  caption = "Archivos exportados y verificación de la relectura"
+)
+```
+
+**Resultado:** La base consolidada quedó exportada con **`r nrow(base_consolidada)` municipios y `r ncol(base_consolidada)` variables**. Al releer el CSV se recuperan las mismas filas y columnas, los códigos `cod_mpio` conservan sus cinco dígitos (se leen explícitamente como texto) y la diferencia máxima en las variables numéricas es de `r signif(max_dif_csv, 2)`, atribuible solo al redondeo de la escritura en texto; el `.rds` es idéntico al objeto original. Además de las variables de las fuentes, la base incluye tres variables derivadas: `anio_saber11`, el **promedio del IDF sin bonos 2020–2022** (`idf_sin_bonos_prom_3a`), que resume el desempeño fiscal del año evaluado y de los dos anteriores, y la alerta `alerta_n_menor_30` para los municipios con pocos estudiantes.
+
+
+# Diagnóstico de la calidad de los datos
+
+Esta sección documenta el diagnóstico que sustenta las decisiones de depuración de la sección 1: duplicados, coherencia de nombres y códigos DIVIPOLA, variables de contexto, faltantes antes y después de agregar, cambios de metodología y validaciones adicionales de consistencia.
+
+## Registros duplicados {#sec-duplicados}
 
 Revisamos los duplicados en Saber 11 usando `ESTU_CONSECUTIVO`, comparamos el número de estudiantes y la media de `PUNT_GLOBAL` antes y después de eliminarlos, y verificamos en qué periodo aparecen repetidos.
 
 ```{r duplicados}
-icfes_g2 <- icfes_g2_bruto |> distinct(ESTU_CONSECUTIVO, .keep_all = TRUE)
+# ¿Los duplicados son copias exactas o el mismo estudiante con datos distintos?
+n_dup_id <- sum(duplicated(icfes_g2_bruto$ESTU_CONSECUTIVO))
+n_dup_exactos <- nrow(icfes_g2_bruto) - nrow(distinct(icfes_g2_bruto))
+n_id_conflicto <- nrow(distinct(icfes_g2_bruto)) - nrow(icfes_g2)
+n_id_dos_periodos <- icfes_g2_bruto |>
+  distinct(ESTU_CONSECUTIVO, PERIODO) |>
+  count(ESTU_CONSECUTIVO) |>
+  filter(n > 1) |>
+  nrow()
+
+# Composición por calendario de cada aplicación (para interpretar el sesgo)
+pct_B_en_20221 <- with(
+  icfes_g2,
+  mean(PERIODO[COLE_CALENDARIO == "B"] == "20221") * 100
+)
+pct_A_en_20224 <- with(
+  icfes_g2,
+  mean(COLE_CALENDARIO[PERIODO == "20224"] == "A") * 100
+)
 
 resumen_dup <- function(df, nombre) {
   df |>
-    mutate(Entidad = ifelse(cod_depto == "11", "Bogotá D.C. (11)", "Cundinamarca (25)")) |>
+    mutate(
+      Entidad = ifelse(
+        cod_depto == "11",
+        "Bogotá D.C. (11)",
+        "Cundinamarca (25)"
+      )
+    ) |>
     bind_rows(mutate(df, Entidad = "Total Grupo 2")) |>
     group_by(Entidad) |>
-    summarise(n = n(), media = mean(PUNT_GLOBAL, na.rm = TRUE), .groups = "drop") |>
+    summarise(
+      n = n(),
+      media = mean(PUNT_GLOBAL, na.rm = TRUE),
+      .groups = "drop"
+    ) |>
     rename_with(~ paste0(.x, "_", nombre), c(n, media))
 }
 
@@ -115,45 +445,82 @@ comp_dup <- resumen_dup(icfes_g2_bruto, "antes") |>
   inner_join(resumen_dup(icfes_g2, "desp"), by = "Entidad") |>
   mutate(
     elim = n_antes - n_desp,
-    pct  = round(elim / n_antes * 100, 1),
-    dif  = round(media_antes - media_desp, 2),
+    pct = round(elim / n_antes * 100, 1),
+    dif = round(media_antes - media_desp, 2),
     across(starts_with("media_"), ~ round(.x, 2))
   ) |>
   select(Entidad, n_antes, n_desp, elim, pct, media_antes, media_desp, dif)
 
-kable(comp_dup,
-      col.names = c("Entidad", "Est. antes", "Est. después", "Eliminados",
-                    "% dup.", "Media antes", "Media después", "Dif."),
-      caption = "Estudiantes y media de punt_global antes y después de eliminar duplicados")
+kable(
+  comp_dup,
+  col.names = c(
+    "Entidad",
+    "Est. antes",
+    "Est. después",
+    "Eliminados",
+    "% dup.",
+    "Media antes",
+    "Media después",
+    "Dif."
+  ),
+  caption = "Estudiantes y media de punt_global antes y después de eliminar duplicados"
+)
 
 # Periodos repetidos y top 3 municipios más afectados
 dup_periodo <- icfes_g2_bruto |>
   add_count(ESTU_CONSECUTIVO, name = "veces") |>
   count(PERIODO, veces, name = "registros")
 
-n_20221  <- dup_periodo$registros[dup_periodo$PERIODO == "20221"]
-n_4veces <- dup_periodo$registros[dup_periodo$PERIODO == "20224" & dup_periodo$veces == 4] / 4
+n_20221 <- dup_periodo$registros[dup_periodo$PERIODO == "20221"]
+n_4veces <- dup_periodo$registros[
+  dup_periodo$PERIODO == "20224" & dup_periodo$veces == 4
+] /
+  4
 
 top3_dup <- icfes_g2_bruto |>
   group_by(cod_mpio) |>
-  summarise(n_a = n(), m_a = mean(PUNT_GLOBAL, na.rm = TRUE), .groups = "drop") |>
-  inner_join(icfes_g2 |> group_by(cod_mpio) |>
-               summarise(n_d = n(), m_d = mean(PUNT_GLOBAL, na.rm = TRUE), .groups = "drop"),
-             by = "cod_mpio") |>
-  left_join(select(idf_2022, cod_mpio, Municipio = mpio_idf22), by = "cod_mpio") |>
+  summarise(
+    n_a = n(),
+    m_a = mean(PUNT_GLOBAL, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  inner_join(
+    icfes_g2 |>
+      group_by(cod_mpio) |>
+      summarise(
+        n_d = n(),
+        m_d = mean(PUNT_GLOBAL, na.rm = TRUE),
+        .groups = "drop"
+      ),
+    by = "cod_mpio"
+  ) |>
+  left_join(
+    select(idf_2022, cod_mpio, Municipio = mpio_idf22),
+    by = "cod_mpio"
+  ) |>
   mutate(dif = round(m_a - m_d, 2), m_a = round(m_a, 2), m_d = round(m_d, 2)) |>
   arrange(desc(abs(dif))) |>
   slice_head(n = 3) |>
   select(cod_mpio, Municipio, n_a, n_d, m_a, m_d, dif)
 
-kable(top3_dup,
-      col.names = c("Código", "Municipio", "Antes", "Después", "Media antes", "Media desp.", "Dif."),
-      caption = "Top 3 municipios donde más cambia la media al eliminar duplicados")
+kable(
+  top3_dup,
+  col.names = c(
+    "Código",
+    "Municipio",
+    "Antes",
+    "Después",
+    "Media antes",
+    "Media desp.",
+    "Dif."
+  ),
+  caption = "Top 3 municipios donde más cambia la media al eliminar duplicados"
+)
 ```
 
-**Qué encontramos y qué pasaría si no se eliminaran:** De `228,885` filas iniciales, **`111,352` (`48.6%`) estaban repetidas**, dejando **`117,533` estudiantes únicos**. Todos los registros de `20221` (calendario B, `r format(n_20221, big.mark = ",")` estudiantes) aparecen 1 vez, mientras que los de `20224` (calendario A) aparecen 2 veces (y `r n_4veces` casos 4 veces). Si no se quitaran, se duplicaría el número de estudiantes y el calendario A pesaría el doble que el B; como en municipios como La Calera, Cajicá y Sopó los colegios calendario B tienen puntajes más altos, dejar los duplicados **bajaría artificialmente el promedio** (hasta `-5.88` puntos en La Calera) y dañaría los porcentajes oficial/no oficial y urbano/rural.
+**Qué encontramos y qué pasaría si no se eliminaran:** De `r format(nrow(icfes_g2_bruto), big.mark = ",")` filas iniciales, **`r format(n_dup_id, big.mark = ",")` (`r round(n_dup_id / nrow(icfes_g2_bruto) * 100, 1)`%) estaban repetidas**, dejando **`r format(nrow(icfes_g2), big.mark = ",")` estudiantes únicos**. Las `r format(n_dup_exactos, big.mark = ",")` filas repetidas son **copias exactas en las `r ncol(icfes_g2_bruto)` columnas** (`r n_id_conflicto` estudiantes con el mismo `ESTU_CONSECUTIVO` y datos distintos, y `r n_id_dos_periodos` presentes en ambos periodos), por lo que conservar la primera aparición no implica elegir entre versiones contradictorias. Todos los registros de `20221` (primera aplicación del año, `r format(n_20221, big.mark = ",")` estudiantes, donde se evalúa el `r round(pct_B_en_20221, 1)`% del calendario B) aparecen 1 vez, mientras que los de `20224` (segunda aplicación, `r round(pct_A_en_20224, 1)`% calendario A) aparecen 2 veces (y `r n_4veces` casos 4 veces). Si no se quitaran, se duplicaría el número de estudiantes y la aplicación `20224` pesaría el doble que la `20221`; como en municipios como La Calera, Cajicá y Sopó los estudiantes de `20221` (en buena parte de colegios calendario B) tienen puntajes más altos, dejar los duplicados **bajaría artificialmente el promedio** (hasta `r min(top3_dup$dif)` puntos en `r top3_dup$Municipio[which.min(top3_dup$dif)]`) y dañaría los porcentajes oficial/no oficial y urbano/rural.
 
-### Coherencia DIVIPOLA
+## Coherencia DIVIPOLA {#sec-divipola}
 
 Comparamos los nombres municipales entre las cuatro fuentes para detectar diferencias para un mismo código o nombres repetidos con distinto código.
 
@@ -169,10 +536,12 @@ comp_div <- icfes_g2 |>
   full_join(select(idf_2021, cod_mpio, mpio_idf21), by = "cod_mpio") |>
   full_join(select(idf_2020, cod_mpio, mpio_idf20), by = "cod_mpio") |>
   mutate(
-    dif_lit = !(mpio_icfes == mpio_idf22 & mpio_idf22 == mpio_idf21 & mpio_idf21 == mpio_idf20),
+    dif_lit = !(mpio_icfes == mpio_idf22 &
+      mpio_idf22 == mpio_idf21 &
+      mpio_idf21 == mpio_idf20),
     dif_sus = !(norm_txt(mpio_icfes) == norm_txt(mpio_idf22) &
-                norm_txt(mpio_idf22) == norm_txt(mpio_idf21) &
-                norm_txt(mpio_idf21) == norm_txt(mpio_idf20))
+      norm_txt(mpio_idf22) == norm_txt(mpio_idf21) &
+      norm_txt(mpio_idf21) == norm_txt(mpio_idf20))
   )
 
 # Verificar si algún nombre normalizado tiene más de un código
@@ -181,64 +550,56 @@ rep_nombre <- bind_rows(
   transmute(comp_div, cod_mpio, nom = norm_txt(mpio_idf22)),
   transmute(comp_div, cod_mpio, nom = norm_txt(mpio_idf21)),
   transmute(comp_div, cod_mpio, nom = norm_txt(mpio_idf20))
-) |> distinct() |> count(nom) |> filter(n > 1)
+) |>
+  distinct() |>
+  count(nom) |>
+  filter(n > 1)
 
 kable(
-  comp_div |> filter(dif_sus | cod_mpio %in% c("11001", "25645")) |>
+  comp_div |>
+    filter(dif_sus | cod_mpio %in% c("11001", "25645")) |>
     select(cod_mpio, mpio_icfes, mpio_idf22, mpio_idf21, mpio_idf20),
   col.names = c("Código", "Saber 11", "IDF 2022", "IDF 2021", "IDF 2020"),
   caption = "Ejemplos de códigos DIVIPOLA con distinto nombre entre fuentes"
 )
-
-catalogo_divipola <- idf_2022 |>
-  transmute(
-    cod_mpio, cod_depto,
-    departamento = ifelse(cod_depto == "11", "BOGOTÁ D.C.", "CUNDINAMARCA"),
-    municipio = case_when(
-      cod_mpio == "25245" ~ "EL COLEGIO",
-      cod_mpio == "25662" ~ "SAN JUAN DE RIOSECO",
-      cod_mpio == "25843" ~ "UBATÉ",
-      TRUE ~ gsub("\\s+", " ", trimws(mpio_idf22))
-    )
-  )
 ```
 
 **Resultado:** **`r sum(comp_div$dif_lit)` de `117` códigos** tienen diferencias de escritura (`45` por tildes como *BOGOTÁ D.C.* vs. *BOGOTA D.C.*, `1` por doble espacio en *SAN ANTONIO DEL TEQUENDAMA*, y **`r sum(comp_div$dif_sus)` cambios sustantivos**: *El Colegio / Mesitas del Colegio*, *Venecia / Venecia (Ospina Pérez)*, *San Juan de Rioseco / Rio Seco*, *Ubaté / Villa de San Diego de Ubaté*). Hay **`r nrow(rep_nombre)` casos** de mismo nombre con distinto código. Por esto, todos los cruces se hacen por `cod_mpio` y se estandariza el nombre en `catalogo_divipola`.
 
-### Valores faltantes (`NA`) antes y después de agregar
+## Valores faltantes (`NA`) antes y después de agregar {#sec-faltantes}
 
 ```{r faltantes}
-vars <- c("ESTU_CONSECUTIVO", "cod_mpio", "COLE_NATURALEZA", "COLE_AREA_UBICACION",
-          "PUNT_GLOBAL", "PUNT_LECTURA_CRITICA", "PUNT_MATEMATICAS",
-          "PUNT_C_NATURALES", "PUNT_SOCIALES_CIUDADANAS", "PUNT_INGLES")
+vars <- c(
+  "ESTU_CONSECUTIVO",
+  "cod_mpio",
+  "COLE_NATURALEZA",
+  "COLE_AREA_UBICACION",
+  "PUNT_GLOBAL",
+  "PUNT_LECTURA_CRITICA",
+  "PUNT_MATEMATICAS",
+  "PUNT_C_NATURALES",
+  "PUNT_SOCIALES_CIUDADANAS",
+  "PUNT_INGLES",
+  "COLE_BILINGUE",
+  "FAMI_ESTRATOVIVIENDA",
+  "FAMI_TIENEINTERNET"
+)
 
-saber11_mpio <- icfes_g2 |>
-  group_by(cod_mpio) |>
-  summarise(
-    n_estudiantes       = n(),
-    media_punt_global   = mean(PUNT_GLOBAL, na.rm = TRUE),
-    mediana_punt_global = median(PUNT_GLOBAL, na.rm = TRUE),
-    media_lectura       = mean(PUNT_LECTURA_CRITICA, na.rm = TRUE),
-    media_matematicas   = mean(PUNT_MATEMATICAS, na.rm = TRUE),
-    media_naturales     = mean(PUNT_C_NATURALES, na.rm = TRUE),
-    media_sociales      = mean(PUNT_SOCIALES_CIUDADANAS, na.rm = TRUE),
-    media_ingles        = mean(PUNT_INGLES, na.rm = TRUE),
-    n_oficial           = sum(COLE_NATURALEZA == "OFICIAL", na.rm = TRUE),
-    n_no_oficial        = sum(COLE_NATURALEZA == "NO OFICIAL", na.rm = TRUE),
-    pct_oficial         = n_oficial / n_estudiantes * 100,
-    pct_no_oficial      = n_no_oficial / n_estudiantes * 100,
-    n_urbano            = sum(COLE_AREA_UBICACION == "URBANO", na.rm = TRUE),
-    n_rural             = sum(COLE_AREA_UBICACION == "RURAL", na.rm = TRUE),
-    pct_urbano          = n_urbano / n_estudiantes * 100,
-    pct_rural           = n_rural / n_estudiantes * 100,
-    .groups = "drop"
-  )
-
-mapa <- c(ESTU_CONSECUTIVO = "n_estudiantes", cod_mpio = "cod_mpio",
-          COLE_NATURALEZA = "pct_oficial", COLE_AREA_UBICACION = "pct_urbano",
-          PUNT_GLOBAL = "media_punt_global", PUNT_LECTURA_CRITICA = "media_lectura",
-          PUNT_MATEMATICAS = "media_matematicas", PUNT_C_NATURALES = "media_naturales",
-          PUNT_SOCIALES_CIUDADANAS = "media_sociales", PUNT_INGLES = "media_ingles")
+mapa <- c(
+  ESTU_CONSECUTIVO = "n_estudiantes",
+  cod_mpio = "cod_mpio",
+  COLE_NATURALEZA = "pct_oficial",
+  COLE_AREA_UBICACION = "pct_urbano",
+  PUNT_GLOBAL = "media_punt_global",
+  PUNT_LECTURA_CRITICA = "media_lectura",
+  PUNT_MATEMATICAS = "media_matematicas",
+  PUNT_C_NATURALES = "media_naturales",
+  PUNT_SOCIALES_CIUDADANAS = "media_sociales",
+  PUNT_INGLES = "media_ingles",
+  COLE_BILINGUE = "pct_bilingue",
+  FAMI_ESTRATOVIVIENDA = "estrato_promedio",
+  FAMI_TIENEINTERNET = "pct_internet"
+)
 
 tabla_na <- tibble(
   Variable = vars,
@@ -249,17 +610,27 @@ tabla_na <- tibble(
   pct_desp = round(na_desp / nrow(saber11_mpio) * 100, 2)
 )
 
-kable(tabla_na,
-      col.names = c("Variable (estudiante)", "NA antes", "% antes",
-                    "Variable (municipio)", "NA después", "% después"),
-      caption = "Valores faltantes en Saber 11 antes (n = 117,533) y después de agregar (n = 117)")
+kable(
+  tabla_na,
+  col.names = c(
+    "Variable (estudiante)",
+    "NA antes",
+    "% antes",
+    "Variable (municipio)",
+    "NA después",
+    "% después"
+  ),
+  caption = "Valores faltantes en Saber 11 antes (n = 117,533) y después de agregar (n = 117)"
+)
 
 # Faltantes en variables seleccionadas del IDF (2020-2022) y en el archivo bruto 2020
 tabla_na_idf <- tibble(
-  Fuente = c(paste0("IDF 2022 (", ncol(idf_2022), " variables)"),
-             paste0("IDF 2021 (", ncol(idf_2021), " variables)"),
-             paste0("IDF 2020 (", ncol(idf_2020), " variables)"),
-             "IDF 2020 bruto (Relevancia FBK fijo)"),
+  Fuente = c(
+    paste0("IDF 2022 (", ncol(idf_2022), " variables)"),
+    paste0("IDF 2021 (", ncol(idf_2021), " variables)"),
+    paste0("IDF 2020 (", ncol(idf_2020), " variables)"),
+    "IDF 2020 bruto (Relevancia FBK fijo)"
+  ),
   Municipios = 117L,
   Total_NA = c(
     sum(is.na(idf_2022)),
@@ -275,82 +646,215 @@ tabla_na_idf <- tibble(
   )
 )
 
-kable(tabla_na_idf,
-      col.names = c("Fuente", "Municipios", "NA totales", "Observación"),
-      caption = "Revisión de valores faltantes en los anexos del IDF (2020–2022)")
-
-# Faltantes (NA o vacío) en variables de contexto de Saber 11 para análisis posteriores
-na_contexto <- sapply(
-  icfes_g2[c("COLE_BILINGUE", "FAMI_ESTRATOVIVIENDA", "FAMI_TIENEINTERNET")],
-  \(x) sum(is.na(x) | trimws(as.character(x)) == "")
+kable(
+  tabla_na_idf,
+  col.names = c("Fuente", "Municipios", "NA totales", "Observación"),
+  caption = "Revisión de valores faltantes en los anexos del IDF (2020–2022)"
 )
+
+na_txt_var <- function(v) {
+  fila <- tabla_na[tabla_na$Variable == v, ]
+  paste0(format(fila$na_antes, big.mark = ","), " (", round(fila$pct_antes, 1), "%)")
+}
 ```
 
-**Resultado:** Antes de agregar, solo `PUNT_INGLES` tiene **`40` `NA` (`0.034%`)** (eran `66` antes de quitar duplicados); al promediar por municipio con `na.rm = TRUE`, **todas las variables agregadas de Saber 11 quedan con `0` `NA`**. En las variables seleccionadas del IDF (2020–2022) tampoco hay `NA`, aunque en el anexo completo de 2020 `Relevancia FBK fijo` presenta `1` `NA` en Puerto Salgar (`25572`). En las variables de contexto de Saber 11 sí hay faltantes importantes (`COLE_BILINGUE`: `r format(na_contexto["COLE_BILINGUE"], big.mark = ",")`, `FAMI_ESTRATOVIVIENDA`: `r format(na_contexto["FAMI_ESTRATOVIVIENDA"], big.mark = ",")`, `FAMI_TIENEINTERNET`: `r format(na_contexto["FAMI_TIENEINTERNET"], big.mark = ",")`), un punto clave si se usan luego como variables de confusión.
+**Resultado:** Entre los puntajes, solo `PUNT_INGLES` tiene **`40` `NA` (`0.034%`)** (eran `66` antes de quitar duplicados). Las variables de contexto tienen bastantes más: `COLE_BILINGUE` `r na_txt_var("COLE_BILINGUE")`, `FAMI_ESTRATOVIVIENDA` `r na_txt_var("FAMI_ESTRATOVIVIENDA")` y `FAMI_TIENEINTERNET` `r na_txt_var("FAMI_TIENEINTERNET")`. Al agregar por municipio con `na.rm = TRUE`, **las variables agregadas quedan con `r sum(tabla_na$na_desp)` `NA`**, porque ningún municipio tiene a todos sus estudiantes sin dato. Esto no hace desaparecer el problema, solo lo esconde: el faltante pasa a afectar qué tan representativo es cada porcentaje municipal. En las variables seleccionadas del IDF (2020–2022) tampoco hay `NA`, aunque en el anexo completo de 2020 `Relevancia FBK fijo` presenta `1` `NA` en Puerto Salgar (`25572`).
 
-### Cambios de metodología y particularidades del registro
+**Tratamiento:** `Sin Estrato` (`r format(sum(icfes_g2$sin_estrato, na.rm = TRUE), big.mark = ",")` estudiantes) **no se cuenta como faltante**, porque es una respuesta válida: la vivienda no tiene estrato asignado. Por eso se conserva como una categoría propia. No se imputa ningún valor. Los porcentajes municipales de bilingüismo, estrato e internet se calculan sobre los estudiantes con dato en cada variable. La base conserva el porcentaje de faltantes de cada una (`pct_na_bilingue`, `pct_na_estrato`, `pct_na_internet`), para que los análisis posteriores puedan valorar qué tan representativo es cada valor. En el bilingüismo, los faltantes no pueden recuperarse a partir de otros estudiantes de la misma sede, porque afectan a sedes completas (ver @sec-validaciones). Además, el estrato y el internet describen el **hogar del estudiante**, que puede estar en un municipio distinto al del colegio.
+
+## Cambios de metodología y particularidades del registro {#sec-metodologia}
 
 ```{r metodologia}
 estado_inv <- icfes_g2 |> count(ESTU_ESTADOINVESTIGACION, name = "Estudiantes")
 
 cambios_met <- tibble(
-  Fuente = c("IDF 2020–2022", "IDF 2020–2021 vs. 2022",
-             "IDF 2020–2021 vs. 2022", "IDF 2020–2021 vs. 2022",
-             "Saber 11 (2022)"),
-  Aspecto = c("Nueva Metodología y bonos",
-              "Endeudamiento e ingresos",
-              "Columnas descontinuadas",
-              "Etiquetas de categoría y capital",
-              "Calendarios y estado de validez"),
+  Fuente = c(
+    "IDF 2020–2022",
+    "IDF 2020–2021 vs. 2022",
+    "IDF 2020–2021 vs. 2022",
+    "IDF 2020–2021 vs. 2022",
+    "Saber 11 (2022)"
+  ),
+  Aspecto = c(
+    "Nueva Metodología y bonos",
+    "Endeudamiento e ingresos",
+    "Columnas descontinuadas",
+    "Etiquetas de categoría y capital",
+    "Calendarios y estado de validez"
+  ),
   Detalle = c(
     "Los 3 años usan Nueva Metodología (0–100) y distinguen Nuevo IDF de Nuevo IDF (sin bonos)",
     "Endeudamiento Largo Plazo -> Total; Cap. Ejecución de Ingresos -> Programación y recaudo",
     "Cumplimiento conjunto Ley 617 (2020–2021) y Categoría Ruralidad (2020) salen en 2022",
     "Bogotá cambia de 'E' a 'ESP'; Capitales ('si'/'0'/'-') pasa a Ciudad capital (1/0)",
-    paste0("Conviven 20221 (cal. B) y 20224 (cal. A); hay ",
-           estado_inv$Estudiantes[estado_inv$ESTU_ESTADOINVESTIGACION != "PUBLICAR"],
-           " casos en 'VALIDEZ OFICINA JURÍDICA'")
+    paste0(
+      "Conviven 20221 (1.a aplicación, casi todo el cal. B) y 20224 (2.a, cal. A); hay ",
+      estado_inv$Estudiantes[estado_inv$ESTU_ESTADOINVESTIGACION != "PUBLICAR"],
+      " casos en 'VALIDEZ OFICINA JURÍDICA'"
+    )
   )
 )
-
-kable(cambios_met, caption = "Cambios de metodología y particularidades detectadas en las fuentes")
-```
-
-**Interpretación:** Aunque los tres años del IDF pertenecen a la *Nueva Metodología* del DNP, **sus componentes intermedios cambian de definición y nombre entre 2020–2021 y 2022** (por ejemplo, endeudamiento e ingresos), de modo que la comparación directa entre vigencias debe hacerse usando el **Nuevo IDF (sin bonos)** y no comparando indicadores individuales renombrados entre años. En Saber 11, trabajar únicamente con 2022 evita rupturas históricas de escala, pero mezcla calendario A (`20224`) y calendario B (`20221`) y conserva `37` registros en revisión jurídica, algo que conviene tener presente al interpretar municipios con pocos estudiantes o valores extremos.
-
-## Base consolidada y correspondencia
-
-```{r cruce-final}
-base_consolidada <- catalogo_divipola |>
-  inner_join(saber11_mpio, by = "cod_mpio") |>
-  inner_join(select(idf_2022, -cod_depto, -mpio_idf22), by = "cod_mpio") |>
-  inner_join(select(idf_2021, -mpio_idf21), by = "cod_mpio") |>
-  inner_join(select(idf_2020, -mpio_idf20), by = "cod_mpio")
-
-cruce <- tibble(
-  Fuente = c("Saber 11 (2022)", "IDF (2022 / 2021 / 2020)",
-             "Unidos en base_consolidada", "Sin correspondencia entre fuentes"),
-  Municipios = c(
-    nrow(saber11_mpio), nrow(idf_2022), nrow(base_consolidada),
-    nrow(anti_join(saber11_mpio, idf_2022, by = "cod_mpio")) +
-      nrow(anti_join(idf_2022, saber11_mpio, by = "cod_mpio"))
-  )
-)
-
-kable(cruce, caption = "Verificación de correspondencia municipal entre Saber 11 e IDF")
 
 kable(
-  base_consolidada |>
-    select(cod_mpio, municipio, n_estudiantes, media_punt_global,
-           pct_oficial, pct_urbano, cat_ley617_2022, dotaciones_2022,
-           idf_sin_bonos_2022, idf_sin_bonos_2021, idf_sin_bonos_2020) |>
-    mutate(across(where(is.numeric) & !n_estudiantes, ~ round(.x, 1))) |>
-    slice_head(n = 5),
-  col.names = c("Código", "Municipio", "Est.", "Global", "% Ofic.", "% Urb.",
-                "Cat.", "Dot.", "IDF22", "IDF21", "IDF20"),
-  caption = paste0("Primeras 5 filas de la base consolidada (", nrow(base_consolidada),
-                   " municipios x ", ncol(base_consolidada), " variables)")
+  cambios_met,
+  caption = "Cambios de metodología y particularidades detectadas en las fuentes"
 )
 ```
 
-**En resumen:** Quedaron unidos los **117 municipios** (Bogotá D.C. y los 116 municipios de Cundinamarca) con **`0` municipios sin correspondencia**, en una tabla consolidada de **`r nrow(base_consolidada)` filas y `r ncol(base_consolidada)` columnas**. Ya en esta primera vista se nota el contraste entre Bogotá D.C. (`81,141` estudiantes, categoría `ESP`, dotación `C` e IDF superior a `79`) y municipios como Albán (`42` estudiantes, categoría `6`, dotación `G2`), lo que anticipa la importancia de analizar los datos tanto por grupos como ponderados por número de estudiantes en los siguientes puntos.
+**Interpretación:** Aunque los tres años del IDF pertenecen a la *Nueva Metodología* del DNP, **sus componentes intermedios cambian de definición y nombre entre 2020–2021 y 2022** (por ejemplo, endeudamiento e ingresos), de modo que la comparación directa entre vigencias debe hacerse usando el **Nuevo IDF (sin bonos)** y no comparando indicadores individuales renombrados entre años. En Saber 11, trabajar únicamente con 2022 evita rupturas históricas de escala, pero mezcla las dos aplicaciones del año (`20221`, que concentra el calendario B, y `20224`, mayoritariamente calendario A) y conserva `37` registros en revisión jurídica, algo que conviene tener presente al interpretar municipios con pocos estudiantes o valores extremos.
+
+## Validaciones adicionales de consistencia {#sec-validaciones}
+
+Además de duplicados, faltantes y nombres, verificamos que los códigos sean coherentes entre sí, que los puntajes estén en su rango válido (global de 0 a 500 y áreas de 0 a 100), que no haya faltantes "ocultos" como texto vacío, que el bilingüismo, el estrato y el internet solo tomen sus categorías válidas, que el bilingüismo sea coherente dentro de cada sede, y que el IDF sea internamente consistente (rango de 0 a 100, IDF sin bonos $\leq$ IDF con bonos, y `Rango` acorde con el puntaje).
+
+```{r validaciones}
+# --- Saber 11 ---
+n_mpio_depto_incoh <- sum(substr(icfes_g2$cod_mpio, 1, 2) != icfes_g2$cod_depto)
+n_nombre_depto_incoh <- icfes_g2 |>
+  distinct(cod_depto, COLE_DEPTO_UBICACION) |>
+  count(cod_depto) |>
+  filter(n > 1) |>
+  nrow()
+
+punt_pruebas <- c(
+  "PUNT_LECTURA_CRITICA", "PUNT_MATEMATICAS", "PUNT_C_NATURALES",
+  "PUNT_SOCIALES_CIUDADANAS", "PUNT_INGLES"
+)
+n_fuera_global <- sum(
+  icfes_g2$PUNT_GLOBAL < 0 | icfes_g2$PUNT_GLOBAL > 500,
+  na.rm = TRUE
+)
+n_fuera_areas <- sum(sapply(
+  icfes_g2[punt_pruebas],
+  \(x) sum(x < 0 | x > 100, na.rm = TRUE)
+))
+n_global_cero <- sum(icfes_g2$PUNT_GLOBAL == 0, na.rm = TRUE)
+
+n_vacios_ocultos <- sum(sapply(
+  select(icfes_g2, where(is.character)),
+  \(x) sum(trimws(x) %in% c("", "-", "NA", "ND", "N.D."), na.rm = TRUE)
+))
+
+# Variables de contexto: solo pueden tomar sus categorías válidas
+cat_esperadas <- list(
+  COLE_BILINGUE = c("N", "S"),
+  FAMI_ESTRATOVIVIENDA = c(paste("Estrato", 1:6), "Sin Estrato"),
+  FAMI_TIENEINTERNET = c("No", "Si")
+)
+n_cat_invalidas <- sum(sapply(
+  names(cat_esperadas),
+  \(v) sum(!is.na(icfes_g2[[v]]) & !icfes_g2[[v]] %in% cat_esperadas[[v]])
+))
+
+# El bilingüismo es un atributo del colegio: ¿es coherente dentro de cada sede?
+bil_sede <- icfes_g2 |>
+  group_by(COLE_COD_DANE_SEDE) |>
+  summarise(
+    n_valores = n_distinct(na.omit(COLE_BILINGUE)),
+    con_na = any(is.na(COLE_BILINGUE)),
+    con_dato = any(!is.na(COLE_BILINGUE)),
+    .groups = "drop"
+  )
+n_sedes <- nrow(bil_sede)
+n_sedes_incoh <- sum(bil_sede$n_valores > 1 | (bil_sede$con_na & bil_sede$con_dato))
+n_sedes_sin_dato <- sum(!bil_sede$con_dato)
+
+cod_reside <- suppressWarnings(as.integer(icfes_g2$ESTU_COD_RESIDE_MCPIO))
+n_reside_otro <- sum(
+  !is.na(cod_reside) & cod_reside != as.integer(icfes_g2$cod_mpio)
+)
+
+n_mpio_menor30 <- sum(saber11_mpio$n_estudiantes < 30)
+
+# Sensibilidad: medias municipales sin los registros en revisión jurídica
+max_cambio_juridica <- icfes_g2 |>
+  filter(ESTU_ESTADOINVESTIGACION == "PUBLICAR") |>
+  group_by(cod_mpio) |>
+  summarise(m = mean(PUNT_GLOBAL), .groups = "drop") |>
+  inner_join(saber11_mpio, by = "cod_mpio") |>
+  summarise(max(abs(media_punt_global - m))) |>
+  pull()
+
+# --- IDF 2020-2022 ---
+rango_de <- function(x) {
+  as.character(cut(x, c(-Inf, 40, 60, 70, 80, Inf), right = FALSE, labels = 1:5))
+}
+
+chequeo_idf <- bind_rows(
+  transmute(idf_2022, anio = 2022, cod_mpio,
+    sb = idf_sin_bonos_2022, cb = idf_2022, rango = rango_idf_2022),
+  transmute(idf_2021, anio = 2021, cod_mpio,
+    sb = idf_sin_bonos_2021, cb = idf_2021, rango = rango_idf_2021),
+  transmute(idf_2020, anio = 2020, cod_mpio,
+    sb = idf_sin_bonos_2020, cb = idf_2020, rango = rango_idf_2020)
+) |>
+  mutate(rango_num = substr(rango, 1, 1))
+
+n_idf_dup <- chequeo_idf |> count(anio, cod_mpio) |> filter(n > 1) |> nrow()
+n_idf_fuera <- sum(chequeo_idf$sb < 0 | chequeo_idf$sb > 100 |
+  chequeo_idf$cb < 0 | chequeo_idf$cb > 100)
+n_idf_sb_mayor <- sum(chequeo_idf$sb > chequeo_idf$cb)
+n_rango_incoh <- sum(chequeo_idf$rango_num != rango_de(chequeo_idf$cb))
+n_rango_cambia_sb <- sum(rango_de(chequeo_idf$sb) != rango_de(chequeo_idf$cb))
+
+validaciones <- tibble(
+  Fuente = c(rep("Saber 11", 13), rep("IDF", 5)),
+  Verificacion = c(
+    "Registros 2022 (todo el país) sin código de municipio",
+    "Código de municipio que no inicia con el de departamento",
+    "Departamentos con más de un nombre para el mismo código",
+    "Puntaje global fuera del rango 0-500",
+    "Puntajes por área fuera del rango 0-100",
+    "Estudiantes con puntaje global igual a 0",
+    "Faltantes ocultos como texto (vacío, guion, NA, ND)",
+    "Valores fuera de las categorías válidas (bilingüismo, estrato, internet)",
+    "Sedes con bilingüismo contradictorio o con estudiantes con y sin dato",
+    paste0("Sedes sin dato de bilingüismo (de ", format(n_sedes, big.mark = ","), ")"),
+    "Estudiantes que residen en otro municipio",
+    "Municipios con menos de 30 estudiantes",
+    "Cambio máximo de la media municipal sin los 37 en revisión jurídica",
+    "Códigos repetidos dentro de un mismo año (2020-2022)",
+    "IDF fuera del rango 0-100",
+    "IDF sin bonos mayor que IDF con bonos",
+    "Rango publicado que no corresponde al Nuevo IDF (con bonos)",
+    "Municipio-año cuyo Rango cambiaría si se usara el IDF sin bonos"
+  ),
+  Resultado = format(
+    c(
+      n_sin_codigo_2022, n_mpio_depto_incoh, n_nombre_depto_incoh,
+      n_fuera_global, n_fuera_areas, n_global_cero, n_vacios_ocultos,
+      n_cat_invalidas, n_sedes_incoh, n_sedes_sin_dato, n_reside_otro, n_mpio_menor30, round(max_cambio_juridica, 2),
+      n_idf_dup, n_idf_fuera, n_idf_sb_mayor, n_rango_incoh, n_rango_cambia_sb
+    ),
+    big.mark = ",", drop0trailing = TRUE, trim = TRUE
+  ),
+  Tratamiento = c(
+    "Quedan fuera: no son asignables a ningún municipio",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Se conserva (valor válido); se vigila como posible atípico",
+    "Ninguno requerido",
+    "Ninguno requerido; 'Sin Estrato' es categoría válida",
+    "Ninguno requerido",
+    "No imputable desde la sede; se reporta pct_na_bilingue",
+    "Se asigna por ubicación del colegio (unidad de análisis)",
+    "Se marca con alerta_n_menor_30 en la base consolidada",
+    "Se conservan: el efecto sobre las medias es despreciable",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Ninguno requerido",
+    "Ninguno: el Rango es válido también para el IDF sin bonos"
+  )
+)
+
+kable(
+  validaciones,
+  col.names = c("Fuente", "Verificación", "Resultado", "Tratamiento"),
+  caption = "Validaciones adicionales de consistencia en Saber 11 (n = 117,533) e IDF"
+)
+```
+
+**Resultado:** Los códigos DIVIPOLA de Saber 11 son coherentes con el departamento, los puntajes global y por área están dentro de sus rangos válidos, y no hay faltantes disfrazados de texto vacío. El bilingüismo, el estrato y el internet solo toman sus categorías válidas, sin variantes de escritura. El bilingüismo es coherente dentro de cada sede: ninguna sede mezcla valores, ni mezcla estudiantes con y sin dato. Sus faltantes corresponden a sedes completas (`r n_sedes_sin_dato` de `r format(n_sedes, big.mark = ",")`). En el IDF de los tres años no hay códigos repetidos ni valores imposibles, y el IDF sin bonos nunca supera al IDF con bonos. Como el `Rango` publicado por el DNP corresponde al IDF **con** bonos (`r n_rango_incoh` incoherencias), verificamos si cambiaría al usar nuestra variable principal, el IDF sin bonos: ocurre en `r n_rango_cambia_sb` casos municipio–año, así que el rango es compatible con ambas versiones del índice en nuestros municipios. Hay dos decisiones metodológicas explícitas: **(i)** el municipio de cada estudiante es el de **ubicación del colegio**, no el de residencia (`r format(n_reside_otro, big.mark = ",")` estudiantes viven en otro municipio), porque el IDF mide la gestión de la entidad territorial donde opera el colegio; y **(ii)** los `r n_mpio_menor30` municipios con menos de 30 estudiantes se conservan, pero se marcan con la variable `alerta_n_menor_30`, porque sus medias son mucho más volátiles.
