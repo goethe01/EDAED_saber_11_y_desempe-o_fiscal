@@ -1,0 +1,322 @@
+---
+title: "Punto 5: Variables de confusión, falacia ecológica y paradoja de Simpson"
+subtitle: "Saber 11 y Desempeño Fiscal Municipal — Grupo 2: Cundinamarca (25) y Bogotá D.C. (11)"
+author: "Luis Eduardo"
+lang: es
+format:
+  pdf:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    geometry: margin=1.8cm
+    fontsize: 10pt
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Preparación
+
+Este punto parte de la base consolidada construida en los puntos 1 y 2 (`data_clean/base_consolidada_g2_2022.rds`, 117 municipios). Como en el punto 3, las dos variables principales son el **IDF sin bonos 2022** (`idf_sin_bonos_2022`) y la **media municipal del puntaje global** de Saber 11 (`media_punt_global`). La pregunta de este punto no es si existe una asociación entre ambas, sino **qué tan frágil es**: si se explica por otras variables, si cambia al separar los municipios en grupos y qué se puede (y qué no) concluir de ella.
+
+```{r preparacion}
+library(dplyr)
+library(knitr)
+
+options(knitr.kable.NA = "—")
+
+base <- readRDS("data_clean/base_consolidada_g2_2022.rds")
+
+# Correlación parcial de x e y controlando por las variables z:
+# correlación entre los residuos de x ~ z y de y ~ z
+cor_parcial <- function(df, x, y, z, metodo = "pearson") {
+  if (metodo == "spearman") df <- mutate(df, across(all_of(c(x, y, z)), rank))
+  fx <- reformulate(z, response = x)
+  fy <- reformulate(z, response = y)
+  cor(resid(lm(fx, data = df)), resid(lm(fy, data = df)))
+}
+
+# Pendiente de la recta puntaje ~ IDF dentro de un conjunto de municipios
+pendiente <- function(df) {
+  coef(lm(media_punt_global ~ idf_sin_bonos_2022, data = df))[[2]]
+}
+
+x <- "idf_sin_bonos_2022"
+y <- "media_punt_global"
+
+r_global <- cor(base[[x]], base[[y]])
+rs_global <- cor(base[[x]], base[[y]], method = "spearman")
+b_global <- pendiente(base)
+```
+
+# Punto de partida: la asociación global
+
+El análisis bivariado detallado (diagramas, suavizadores y comparación de coeficientes) corresponde al punto 4. Aquí solo se calcula la asociación global como referencia para compararla con lo que pasa al controlar otras variables.
+
+```{r global}
+#| fig-width: 6.5
+#| fig-height: 4
+plot(base[[x]], base[[y]],
+     pch = 19, col = "grey40",
+     xlab = "IDF sin bonos 2022", ylab = "Media del puntaje global",
+     main = "Puntaje global vs. IDF sin bonos (117 municipios)")
+abline(lm(media_punt_global ~ idf_sin_bonos_2022, data = base), lwd = 2)
+```
+
+**Resultado:** La correlación de Pearson es **`r round(r_global, 2)`** y la de Spearman **`r round(rs_global, 2)`**. Según la recta de mínimos cuadrados, por cada punto adicional de IDF la media del puntaje global es `r round(b_global, 2)` puntos más alta. Es una asociación positiva pero moderada: el IDF solo "explica" el `r round(r_global^2 * 100)`% de la variación del puntaje entre municipios.
+
+# Posibles variables de confusión
+
+Una variable de confusión es una variable que **se asocia a la vez con el IDF y con el puntaje** y que puede producir (total o parcialmente) la asociación entre ambos aunque uno no influya en el otro. La candidata principal es el **nivel socioeconómico del municipio**: un municipio con hogares de más ingresos tiene, por un lado, una base tributaria más grande (más predial e industria y comercio, menos dependencia de las transferencias y, por tanto, mejor IDF) y, por otro, estudiantes con más recursos en el hogar, que en promedio obtienen mejores puntajes.
+
+En la base tenemos varias aproximaciones a ese nivel socioeconómico y a la estructura del sistema educativo:
+
+- `pct_internet`: porcentaje de estudiantes con internet en el hogar.
+- `estrato_promedio`: estrato promedio de la vivienda de los estudiantes.
+- `pct_oficial`: porcentaje de estudiantes en colegios oficiales (los no oficiales se concentran en municipios de mayores ingresos).
+- `n_estudiantes`: tamaño del municipio (en escala logarítmica).
+- `pct_urbano` y `pct_bilingue`: ubicación del colegio y oferta bilingüe.
+
+La **dependencia de las transferencias** también refleja la base económica del municipio, pero es un **componente del propio IDF**, así que no puede tratarse como un factor externo: controlar por ella sería quitarle al IDF parte de lo que mide. Se muestra solo como referencia.
+
+```{r confusores}
+candidatas <- c(
+  "% con internet en el hogar" = "pct_internet",
+  "Estrato promedio" = "estrato_promedio",
+  "% en colegios oficiales" = "pct_oficial",
+  "Nº de estudiantes (log)" = "log_n",
+  "% en colegios urbanos" = "pct_urbano",
+  "% en colegio bilingüe" = "pct_bilingue",
+  "Dependencia de transferencias (componente del IDF)" = "dep_transferencias_2022"
+)
+
+base <- mutate(base, log_n = log(n_estudiantes))
+
+tabla_conf <- tibble(
+  Variable = names(candidatas),
+  `Con el puntaje` = sapply(candidatas, \(v) cor(base[[v]], base[[y]])),
+  `Con el IDF` = sapply(candidatas, \(v) cor(base[[v]], base[[x]]))
+)
+
+kable(tabla_conf, digits = 2,
+      caption = "Correlación de Pearson de cada candidata con el puntaje y con el IDF")
+```
+
+**Resultado:** Internet en el hogar, estrato y porcentaje de colegios oficiales cumplen las dos condiciones de un confusor: **están más correlacionados con el puntaje** (en valor absoluto, entre `r round(min(abs(tabla_conf[[2]][1:3])), 2)` y `r round(max(abs(tabla_conf[[2]][1:3])), 2)`) **que el propio IDF** (`r round(r_global, 2)`), y también se asocian con el IDF (entre `r round(min(abs(tabla_conf[[3]][1:3])), 2)` y `r round(max(abs(tabla_conf[[3]][1:3])), 2)`). Además están muy relacionadas entre sí (la correlación entre estrato y % oficial es `r round(cor(base$estrato_promedio, base$pct_oficial), 2)`), lo que sugiere que todas miden en buena parte lo mismo: el nivel socioeconómico. En cambio, el porcentaje de colegios urbanos y el bilingüismo casi no se asocian con el IDF, así que no son buenos candidatos.
+
+## ¿Qué queda de la asociación al controlar?
+
+Se calcula la correlación parcial entre IDF y puntaje, es decir, la correlación que queda después de descontar a ambas variables la parte explicada linealmente por los confusores.
+
+```{r parciales}
+controles <- list(
+  "Ninguno (correlación global)" = character(0),
+  "% con internet" = "pct_internet",
+  "Estrato promedio" = "estrato_promedio",
+  "% en colegios oficiales" = "pct_oficial",
+  "Nº de estudiantes (log)" = "log_n",
+  "Internet + estrato + % oficial" = c("pct_internet", "estrato_promedio", "pct_oficial"),
+  "Internet + estrato + % oficial + log(n)" =
+    c("pct_internet", "estrato_promedio", "pct_oficial", "log_n")
+)
+
+tabla_parc <- tibble(
+  `Variables controladas` = names(controles),
+  Pearson = sapply(controles, \(z) if (length(z) == 0) r_global else
+    cor_parcial(base, x, y, z)),
+  Spearman = sapply(controles, \(z) if (length(z) == 0) rs_global else
+    cor_parcial(base, x, y, z, metodo = "spearman"))
+)
+
+kable(tabla_parc, digits = 2,
+      caption = "Correlación parcial entre IDF sin bonos y puntaje global")
+```
+
+Lo mismo puede verse con regresiones lineales, observando cómo cambia el coeficiente del IDF a medida que se agregan controles. **No se usan para estimar un efecto causal**, sino como herramienta descriptiva para ver cuánto de la asociación depende de los confusores.
+
+```{r regresiones}
+modelos <- list(
+  "Solo IDF" = media_punt_global ~ idf_sin_bonos_2022,
+  "+ internet" = media_punt_global ~ idf_sin_bonos_2022 + pct_internet,
+  "+ internet + estrato + % oficial" =
+    media_punt_global ~ idf_sin_bonos_2022 + pct_internet + estrato_promedio + pct_oficial,
+  "+ internet + estrato + % oficial + log(n)" =
+    media_punt_global ~ idf_sin_bonos_2022 + pct_internet + estrato_promedio +
+      pct_oficial + log_n
+)
+
+tabla_reg <- bind_rows(lapply(names(modelos), \(m) {
+  ajuste <- lm(modelos[[m]], data = base)
+  ic <- confint(ajuste)["idf_sin_bonos_2022", ]
+  tibble(
+    Modelo = m,
+    `Coef. IDF` = coef(ajuste)[["idf_sin_bonos_2022"]],
+    `IC 95% inf.` = ic[[1]],
+    `IC 95% sup.` = ic[[2]],
+    `R²` = summary(ajuste)$r.squared
+  )
+}))
+
+kable(tabla_reg, digits = 2,
+      caption = "Coeficiente del IDF al agregar variables de control")
+```
+
+**Interpretación:** Se observa que la asociación entre IDF y puntaje **prácticamente desaparece** al controlar por el nivel socioeconómico. Solo con el porcentaje de estudiantes con internet, la correlación parcial baja de `r round(r_global, 2)` a `r round(tabla_parc$Pearson[2], 2)`, y el coeficiente del IDF cae de `r round(tabla_reg[[2]][1], 2)` a `r round(tabla_reg[[2]][2], 2)` puntos, con un intervalo de confianza que incluye el cero. En cambio, el R² sube de `r round(tabla_reg[[5]][1], 2)` a `r round(tabla_reg[[5]][3], 2)` con los tres controles: los controles explican el puntaje mucho mejor que el IDF. Es un resultado bastante sólido, porque se repite con Pearson y con Spearman y con cualquiera de los confusores. No permite concluir que el IDF "no importa": los controles son aproximaciones gruesas del nivel socioeconómico y el modelo es lineal; además, parte de lo que hacen las finanzas municipales (inversión en conectividad, por ejemplo) podría pasar justamente a través de esas variables. Lo que sí muestra es que **la asociación observada no puede atribuirse al desempeño fiscal en sí**.
+
+# Paradoja de Simpson: la asociación dentro de grupos
+
+La paradoja de Simpson ocurre cuando una asociación que aparece en el conjunto de los datos se debilita, desaparece o **cambia de signo** al analizar los datos por grupos. Ocurre cuando una tercera variable define grupos que difieren a la vez en las dos variables. Se revisan dos formas de agrupar: por nivel de acceso a internet (el confusor más fuerte) y por el grupo de **dotaciones iniciales** del DNP.
+
+## Por terciles de acceso a internet
+
+```{r simpson-internet}
+base <- base |>
+  mutate(tercil_internet = cut(
+    pct_internet,
+    breaks = quantile(pct_internet, probs = 0:3 / 3),
+    include.lowest = TRUE,
+    labels = c("Bajo", "Medio", "Alto")
+  ))
+
+tabla_ter <- base |>
+  group_by(`Tercil de internet` = tercil_internet) |>
+  summarise(
+    Municipios = n(),
+    `Internet (%)` = mean(pct_internet),
+    `IDF medio` = mean(idf_sin_bonos_2022),
+    `Puntaje medio` = mean(media_punt_global),
+    Pearson = cor(idf_sin_bonos_2022, media_punt_global),
+    Pendiente = pendiente(pick(everything())),
+    .groups = "drop"
+  ) |>
+  bind_rows(tibble(
+    `Tercil de internet` = "Todos",
+    Municipios = nrow(base),
+    `Internet (%)` = mean(base$pct_internet),
+    `IDF medio` = mean(base[[x]]),
+    `Puntaje medio` = mean(base[[y]]),
+    Pearson = r_global,
+    Pendiente = b_global
+  ))
+
+kable(tabla_ter, digits = 2,
+      caption = "Asociación IDF–puntaje dentro de cada tercil de acceso a internet")
+```
+
+```{r simpson-grafico}
+#| fig-width: 6.8
+#| fig-height: 4.6
+colores <- c(Bajo = "#d95f02", Medio = "#7570b3", Alto = "#1b9e77")
+
+plot(base[[x]], base[[y]],
+     pch = 19, col = colores[base$tercil_internet],
+     xlab = "IDF sin bonos 2022", ylab = "Media del puntaje global",
+     main = "Puntaje vs. IDF por tercil de acceso a internet")
+
+# Recta global (negra, discontinua) y una recta por tercil
+abline(lm(media_punt_global ~ idf_sin_bonos_2022, data = base),
+       lwd = 2, lty = 2)
+for (g in levels(base$tercil_internet)) {
+  d <- filter(base, tercil_internet == g)
+  ajuste <- lm(media_punt_global ~ idf_sin_bonos_2022, data = d)
+  segments(min(d[[x]]), predict(ajuste, data.frame(idf_sin_bonos_2022 = min(d[[x]]))),
+           max(d[[x]]), predict(ajuste, data.frame(idf_sin_bonos_2022 = max(d[[x]]))),
+           col = colores[g], lwd = 2.5)
+}
+legend("topleft", bty = "n", cex = 0.8,
+       legend = c(paste("Internet", names(colores)), "Todos los municipios"),
+       col = c(colores, "black"), pch = c(19, 19, 19, NA),
+       lty = c(1, 1, 1, 2), lwd = 2)
+```
+
+**Interpretación:** Se observa un patrón tipo Simpson. Los tres grupos están "escalonados": el tercil alto de internet tiene a la vez el IDF medio más alto (`r round(tabla_ter[[4]][3], 1)`) y el puntaje medio más alto (`r round(tabla_ter[[5]][3], 1)`), y el tercil bajo tiene los dos valores más bajos. Ese escalonamiento entre grupos es lo que produce buena parte de la pendiente global (`r round(b_global, 2)`). **Dentro** de cada tercil, en cambio, las pendientes son mucho menores (`r round(tabla_ter$Pendiente[1], 2)`, `r round(tabla_ter$Pendiente[2], 2)` y `r round(tabla_ter$Pendiente[3], 2)`), y en el tercil bajo **la asociación incluso cambia de signo** (Pearson = `r round(tabla_ter$Pearson[1], 2)`). Es poco sólido como evidencia de una inversión real: cada tercil tiene solo 39 municipios, las correlaciones internas son débiles y la negativa está cerca de cero. Lo que sí es sólido es que **la pendiente global es mayor que la de cualquiera de los grupos**, que es la marca de una asociación inflada por una variable que separa los grupos.
+
+## Por grupo de dotaciones iniciales
+
+El DNP clasifica a los municipios según sus **dotaciones iniciales** (capacidades de partida): `C` para las ciudades y `G1` a `G5` de mayor a menor capacidad. Esta clasificación es justamente un resumen del contexto económico y social del municipio.
+
+```{r simpson-dotaciones}
+tabla_dot <- base |>
+  group_by(Dotaciones = dotaciones_2022) |>
+  summarise(
+    Municipios = n(),
+    `IDF medio` = mean(idf_sin_bonos_2022),
+    `Puntaje medio` = mean(media_punt_global),
+    `Internet (%)` = mean(pct_internet),
+    Pearson = if (n() >= 10) cor(idf_sin_bonos_2022, media_punt_global) else NA,
+    Pendiente = if (n() >= 10) pendiente(pick(everything())) else NA,
+    .groups = "drop"
+  )
+
+kable(tabla_dot, digits = 2,
+      caption = "Asociación IDF–puntaje por grupo de dotaciones (grupos con 10 o más municipios)")
+```
+
+**Interpretación:** Se observa que el puntaje medio y el acceso a internet bajan de `G1` a `G5`, igual que el IDF medio (con excepción de `G4`, que tiene solo 4 municipios). Dentro de los tres grupos grandes (`G1`, `G2` y `G3`), la asociación IDF–puntaje sigue siendo positiva, pero más débil que la global: correlaciones entre `r round(min(tabla_dot$Pearson, na.rm = TRUE), 2)` y `r round(max(tabla_dot$Pearson, na.rm = TRUE), 2)` frente a `r round(r_global, 2)`, y pendientes entre `r round(min(tabla_dot$Pendiente, na.rm = TRUE), 2)` y `r round(max(tabla_dot$Pendiente, na.rm = TRUE), 2)` frente a `r round(b_global, 2)`. Aquí **no hay una paradoja de Simpson completa** (el signo no se invierte), sino una **atenuación**: parte de la asociación global se debe a las diferencias entre grupos de municipios con distintas capacidades iniciales. Es moderadamente sólido porque los tres grupos tienen entre 31 y 43 municipios; los grupos `C`, `G4` y `G5` son demasiado pequeños para calcular una correlación.
+
+# Falacia ecológica: qué se puede decir a nivel municipal
+
+La **falacia ecológica** consiste en atribuir a los individuos una relación observada entre promedios de grupos. Todo el análisis de este trabajo se hace a **nivel de municipio**: cada punto es el promedio de los estudiantes de un municipio y el IDF de su alcaldía. Por eso:
+
+1. **No se puede afirmar que un estudiante de un municipio con mejor IDF obtenga un puntaje más alto.** El IDF es igual para todos los estudiantes de un mismo municipio, así que no varía entre estudiantes del mismo lugar; las diferencias individuales (hogar, colegio, jornada) quedan escondidas dentro del promedio.
+2. **Las correlaciones entre promedios suelen ser más fuertes que entre individuos.** Al promediar se elimina la variación individual, que es la mayor parte de la variación del puntaje. Por ejemplo, la correlación municipal entre internet y puntaje (`r round(cor(base$pct_internet, base[[y]]), 2)`) no dice que tener internet en casa se asocie así de fuerte con el puntaje de cada estudiante.
+3. **Ponderar o no por el número de estudiantes cambia la respuesta**, porque se responden preguntas distintas: "¿cómo se relacionan los municipios?" (cada municipio pesa igual) frente a "¿en qué entorno fiscal están los estudiantes?" (cada estudiante pesa igual). La tabla siguiente muestra que la conclusión depende de esa decisión.
+4. **El municipio del colegio no siempre es el del hogar.** Como se documentó en el punto 2, una parte de los estudiantes vive en un municipio distinto al de su colegio, así que el IDF asignado no siempre corresponde al municipio donde vive el estudiante.
+
+```{r ecologica}
+cor_ponderada <- function(df) {
+  cov.wt(cbind(df[[x]], df[[y]]), wt = df$n_estudiantes, cor = TRUE)$cor[1, 2]
+}
+
+sin_bog <- filter(base, cod_mpio != "11001")
+sin_bog_peq <- filter(base, cod_mpio != "11001", !alerta_n_menor_30)
+
+tabla_eco <- tibble(
+  `Decisión del analista` = c(
+    "Cada municipio pesa igual (117 municipios)",
+    "Ponderado por número de estudiantes",
+    "Ponderado, sin Bogotá",
+    "Sin ponderar, sin Bogotá ni municipios con < 30 estudiantes",
+    "Sin ponderar, IDF sin bonos promedio 2020-2022",
+    "Sin ponderar, IDF con bonos 2022"
+  ),
+  Municipios = c(nrow(base), nrow(base), nrow(sin_bog), nrow(sin_bog_peq),
+                 nrow(base), nrow(base)),
+  Pearson = c(
+    r_global,
+    cor_ponderada(base),
+    cor_ponderada(sin_bog),
+    cor(sin_bog_peq[[x]], sin_bog_peq[[y]]),
+    cor(base$idf_sin_bonos_prom_3a, base[[y]]),
+    cor(base$idf_2022, base[[y]])
+  )
+)
+
+pct_bogota <- base$n_estudiantes[base$cod_mpio == "11001"] / sum(base$n_estudiantes) * 100
+
+kable(tabla_eco, digits = 2,
+      caption = "Sensibilidad de la correlación IDF–puntaje a las decisiones del analista")
+```
+
+**Interpretación:** Se observa que la correlación sin ponderar es estable (entre `r round(min(tabla_eco$Pearson[c(1, 4, 5, 6)]), 2)` y `r round(max(tabla_eco$Pearson[c(1, 4, 5, 6)]), 2)`) al quitar Bogotá y los municipios pequeños, o al cambiar la versión del IDF. En cambio, al ponderar por estudiantes sube a `r round(tabla_eco$Pearson[2], 2)`, porque Bogotá concentra el `r round(pct_bogota)`% de los estudiantes y tiene a la vez un IDF y un puntaje altos: en la versión ponderada, un solo punto domina el cálculo. Si se pondera pero se quita Bogotá, la correlación vuelve a `r round(tabla_eco$Pearson[3], 2)`, muy cerca de la versión sin ponderar. Es sólido en cuanto a que el resultado no depende de la versión del IDF, pero muestra que **la magnitud de la asociación depende de la unidad de análisis** que se elija. No permite pasar del nivel municipal al individual: para estudiar si el contexto fiscal se asocia con el puntaje de cada estudiante habría que usar modelos multinivel con los datos individuales del ICFES, controlando las características del hogar.
+
+# Correlación no es causalidad
+
+Aunque la asociación global fuera fuerte, no permitiría afirmar que mejores finanzas municipales **causan** mejores puntajes. Hay al menos cuatro explicaciones alternativas, compatibles con lo encontrado:
+
+- **Causa común (confusión).** El nivel socioeconómico del municipio mejora a la vez el recaudo propio (y con él el IDF) y los puntajes. Es la explicación que mejor encaja con los datos: al controlar por internet, estrato y tipo de colegio, la asociación prácticamente desaparece (sección 3).
+- **Causalidad inversa.** Una población con más educación puede generar más actividad económica y más recaudo, y por tanto un mejor IDF. Con datos de un solo año no se puede distinguir la dirección.
+- **Desfase temporal.** El puntaje de 2022 resume once años de escolaridad, mientras que el IDF de 2022 mide la gestión de un solo año. Usar el promedio 2020-2022 no cambia el resultado (`r round(tabla_eco$Pearson[5], 2)`), pero tres años siguen siendo poco frente a la trayectoria escolar.
+- **Competencias institucionales.** Bogotá administra directamente su educación (es entidad certificada), pero la mayoría de municipios de Cundinamarca no (solo unos pocos, como Soacha, Chía o Zipaquirá, están certificados): sus colegios oficiales dependen de la Gobernación y se financian sobre todo con el Sistema General de Participaciones. En esos municipios, el IDF de la alcaldía tiene una conexión débil con el funcionamiento de los colegios.
+
+# Conclusión
+
+La asociación positiva entre el IDF sin bonos y la media del puntaje global (r = `r round(r_global, 2)`) es **real en los datos, pero frágil en su interpretación**:
+
+1. **Está mediada por el nivel socioeconómico.** Internet en el hogar, estrato y porcentaje de colegios oficiales se asocian con el puntaje más que el IDF. Al controlarlos, la correlación parcial queda cerca de cero (`r round(tabla_parc$Pearson[6], 2)` con los tres controles).
+2. **Se atenúa dentro de grupos homogéneos.** Dentro de los terciles de internet y de los grupos de dotaciones iniciales las pendientes son menores que la global, y en el tercil bajo de internet el signo se invierte (aunque débilmente), un patrón tipo Simpson.
+3. **Depende de decisiones del analista.** Ponderar por estudiantes hace que Bogotá domine el resultado; cambiar la versión del IDF o quitar municipios pequeños apenas lo mueve.
+4. **Es una asociación entre municipios, no entre estudiantes**, y por diseño no puede leerse como un efecto causal.
+
+En síntesis, los datos son compatibles con la idea de que **los municipios con más recursos económicos tienen a la vez mejores finanzas y mejores resultados**, más que con la idea de que las buenas finanzas municipales, por sí mismas, mejoren los colegios.
