@@ -1,0 +1,172 @@
+---
+title: "Punto 4: Relación bivariada entre IDF y Saber 11"
+subtitle: "Saber 11 y Desempeño Fiscal Municipal – Grupo 2: Cundinamarca (25) y Bogotá D.C. (11)"
+author: "Grupo 2 — Suma de dígitos de la cédula: 0"
+lang: es
+format:
+  pdf:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    geometry: margin=1.8cm
+    fontsize: 10pt
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Preparación
+
+Se carga la base consolidada de 117 municipios (`data_clean/base_consolidada_g2_2022.rds`) para analizar la relación entre el desempeño fiscal y los resultados de Saber 11 en 2022.
+
+```{r preparacion}
+library(ggplot2)
+library(dplyr)
+library(knitr)
+
+base <- readRDS("data_clean/base_consolidada_g2_2022.rds")
+```
+
+# Relación principal: dispersión, suavizadores y correlación
+
+Se grafica el **IDF sin bonos 2022** (`idf_sin_bonos_2022`) frente a la **media del puntaje global** (`media_punt_global`), superponiendo una recta lineal (`lm`) y una curva suave (`loess`).
+
+```{r dispersion-principal}
+#| fig-width: 6.8
+#| fig-height: 4
+
+ggplot(base, aes(x = idf_sin_bonos_2022, y = media_punt_global)) +
+  geom_point(alpha = 0.7, color = "gray30") +
+  geom_smooth(aes(color = "Lineal (LM)"), method = "lm", se = TRUE) +
+  geom_smooth(aes(color = "Suavizador LOESS"), method = "loess", se = FALSE) +
+  labs(
+    title = "Puntaje global Saber 11 vs. IDF sin bonos (2022)",
+    subtitle = "117 municipios de Cundinamarca y Bogotá D.C.",
+    x = "IDF sin bonos 2022 (0 a 100)",
+    y = "Media puntaje global Saber 11",
+    color = "Ajuste"
+  ) +
+  theme_minimal()
+```
+
+```{r correlacion-principal}
+tabla_cor <- tibble(
+  Coeficiente = c(
+    "Pearson (relación lineal)",
+    "Spearman (relación por rangos)"
+  ),
+  Valor = c(
+    cor(base$idf_sin_bonos_2022, base$media_punt_global),
+    cor(base$idf_sin_bonos_2022, base$media_punt_global, method = "spearman")
+  )
+)
+
+kable(
+  tabla_cor,
+  digits = 3,
+  caption = "Correlación entre IDF sin bonos y puntaje global (2022)"
+)
+```
+
+**Interpretación:** La asociación es **positiva pero moderada** (Pearson = `0.381`; Spearman = `0.369`). Como ambos valores son muy parecidos y la curva **LOESS** va casi pegada a la **recta lineal**, la tendencia creciente es aproximadamente lineal. Sin embargo, los puntos están muy dispersos verticalmente: municipios con un IDF cercano a 60–65 puntos tienen promedios que van desde menos de 220 hasta más de 300 puntos.
+
+# Sensibilidad según la definición de las variables
+
+Se verifica si la correlación cambia al usar el **IDF con bonos** (`idf_2022`), la **mediana global** o los puntajes por área de Saber 11.
+
+```{r comparacion-medidas}
+tabla_sensibilidad <- tibble(
+  Comparacion = c(
+    "IDF sin bonos vs. Media global (base)",
+    "IDF con bonos vs. Media global",
+    "IDF sin bonos vs. Mediana global",
+    "IDF sin bonos vs. Matemáticas",
+    "IDF sin bonos vs. Lectura Crítica",
+    "IDF sin bonos vs. Inglés"
+  ),
+  Pearson = c(
+    cor(base$idf_sin_bonos_2022, base$media_punt_global,
+        use = "complete.obs"),
+    cor(base$idf_2022, base$media_punt_global,
+        use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$mediana_punt_global,
+        use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_matematicas,
+        use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_lectura,
+        use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_ingles,
+        use = "complete.obs")
+  ),
+  Spearman = c(
+    cor(base$idf_sin_bonos_2022, base$media_punt_global,
+        method = "spearman", use = "complete.obs"),
+    cor(base$idf_2022, base$media_punt_global,
+        method = "spearman", use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$mediana_punt_global,
+        method = "spearman", use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_matematicas,
+        method = "spearman", use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_lectura,
+        method = "spearman", use = "complete.obs"),
+    cor(base$idf_sin_bonos_2022, base$media_ingles,
+        method = "spearman", use = "complete.obs")
+  )
+)
+
+kable(
+  tabla_sensibilidad,
+  digits = 3,
+  caption = "Sensibilidad según indicador fiscal y prueba"
+)
+```
+
+# Comportamiento por rangos de IDF y tamaño municipal
+
+Finalmente, se compara el puntaje global según la categoría oficial del DNP (`rango_idf_2022`) y se revisa qué ocurre al excluir municipios con menos de 30 estudiantes (`alerta_n_menor_30`).
+
+```{r rangos-idf}
+#| fig-width: 6.8
+#| fig-height: 3.8
+
+base %>%
+  filter(!is.na(rango_idf_2022)) %>%
+  ggplot(aes(x = rango_idf_2022, y = media_punt_global)) +
+  geom_boxplot(fill = "steelblue", alpha = 0.35, outlier.shape = NA) +
+  geom_jitter(width = 0.15, alpha = 0.65, color = "gray25") +
+  labs(
+    title = "Puntaje global Saber 11 según rango de IDF (2022)",
+    x = "Rango del IDF 2022 (clasificación DNP)",
+    y = "Media puntaje global Saber 11"
+  ) +
+  theme_minimal()
+```
+
+```{r filtro-tamanio}
+base_grandes <- filter(base, !alerta_n_menor_30)
+
+tabla_tamanio <- tibble(
+  Muestra = c(
+    "Todos los municipios (n = 117)",
+    paste0("Sin alerta n < 30 (n = ", nrow(base_grandes), ")")
+  ),
+  Pearson = c(
+    cor(base$idf_sin_bonos_2022, base$media_punt_global),
+    cor(base_grandes$idf_sin_bonos_2022, base_grandes$media_punt_global)
+  ),
+  Spearman = c(
+    cor(base$idf_sin_bonos_2022, base$media_punt_global, method = "spearman"),
+    cor(base_grandes$idf_sin_bonos_2022, base_grandes$media_punt_global,
+        method = "spearman")
+  )
+)
+
+kable(
+  tabla_tamanio,
+  digits = 3,
+  caption = "Correlación al excluir municipios con menos de 30 estudiantes"
+)
+```
+
+En conclusión, la relación positiva y moderada entre el IDF y Saber 11 se mantiene estable al cambiar de indicador o excluir municipios pequeños, pero la amplia superposición entre categorías fiscales muestra que el desempeño fiscal por sí solo no determina los puntajes educativos (lo cual se profundiza en el Punto 5).
